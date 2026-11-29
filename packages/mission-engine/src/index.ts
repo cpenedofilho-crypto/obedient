@@ -4,3 +4,4 @@ export * from "./transicoes.ts";
 export * from "./plano.ts";
 export * from "./esquema.ts";
 export * from "./autonomia.ts";
+export * from "./continuidade.ts";
