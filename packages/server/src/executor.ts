@@ -49,7 +49,7 @@ import type { Licao } from "@obedient/memory";
 import { type Evidencia, type Executor as ExecutorDeMissao, MAX_VOLTAS_VERIFICACAO, type TarefaDoPlano, lerTarefas, type Missao, type ResultadoTentativa, TETO_MENSAL_CENTAVOS, type TipoDesfecho, cabeNoMandato, verificar } from "@obedient/missions";
 import type { ClienteA2A } from "@obedient/a2a-client";
 import { CONSTITUTION_VERSION } from "@obedient/ethics-engine";
-import { SISTEMA_GROWTH_OS, SISTEMA_GROWTH_OS_CODIGO, SISTEMA_GROWTH_OS_COMPRAS, executorGrowthOs, itensGrowthOs, itensGrowthOsCodigo, itensGrowthOsCompras, temCodigoGrowthOs, temComprasGrowthOs, temGrowthOs } from "./growth-os.ts";
+import { SISTEMA_GROWTH_OS, SISTEMA_GROWTH_OS_CODIGO, SISTEMA_GROWTH_OS_COMPRAS, SISTEMA_GROWTH_OS_MEDIA, executorGrowthOs, itensGrowthOs, itensGrowthOsCodigo, itensGrowthOsCompras, itensGrowthOsMedia, temCodigoGrowthOs, temComprasGrowthOs, temGrowthOs, temMediaGrowthOs } from "./growth-os.ts";
 import { type ConfigDeploys, SISTEMA_DEPLOYS, executorDeploys, itensDeploys, temDeploys } from "./deploys.ts";
 import { type ConexaoMcp, type ServidorMcp, executorMcp, itensMcp, motivoMcp, servidoresDaPessoa } from "./mcp-servidores.ts";
 import { type Database, type NovoPasso, type OpcoesMotor, PgMissionStore, type TipoPasso, comoUsuario, lerIdentificacao, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao, passosNaTransacao } from "@obedient/store-postgres";
@@ -380,14 +380,16 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       const growthCompras = Boolean(d.growthOs?.usuarios.has(u)) && (await temComprasGrowthOs(motor, u, d.clock.now()));
       // Código pelo Growth OS (M6): outro grant, também concedido pela linha de comando.
       const growthCodigo = Boolean(d.growthOs?.usuarios.has(u)) && (await temCodigoGrowthOs(motor, u, d.clock.now()));
+      // Pautas para o Media Engine: outro grant; cada proposta pede aprovação.
+      const growthMedia = Boolean(d.growthOs?.usuarios.has(u)) && (await temMediaGrowthOs(motor, u, d.clock.now()));
       // Deploys (M7): só leitura, só quem o dono listou E tem grant vigente.
       const deploys = Boolean(d.deploys?.usuarios.has(u)) && (await temDeploys(motor, u, d.clock.now()));
       // MCP: servidores em que a pessoa está na lista do dono E tem grant vigente.
       const mcp = d.mcp ? await servidoresDaPessoa(motor, d.mcp.servidores, u, d.clock.now()) : [];
-      const conectadas = [...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)];
+      const conectadas = [...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(growthMedia ? [SISTEMA_GROWTH_OS_MEDIA] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)];
       const memoria = memoriaNaTransacao(tx, motor, d.clock);
       const categorias = (await memoria.categorias(u)).filter((c) => c.ligada).map((c) => c.id);
-      return { google, growthOs, growthCompras, growthCodigo, deploys, mcp, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
+      return { google, growthOs, growthCompras, growthCodigo, growthMedia, deploys, mcp, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
     });
 
     // O teto que vale é o menor: o que resta da missão ou o que resta do mês (D21).
@@ -465,6 +467,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     if (ctx.growthOs) for (const i of itensGrowthOs()) catalogo.set(i.definicao.name, i);
     if (ctx.growthCompras) for (const i of itensGrowthOsCompras()) catalogo.set(i.definicao.name, i);
     if (ctx.growthCodigo) for (const i of itensGrowthOsCodigo()) catalogo.set(i.definicao.name, i);
+    if (ctx.growthMedia) for (const i of itensGrowthOsMedia()) catalogo.set(i.definicao.name, i);
     if (ctx.deploys && d.deploys) for (const i of itensDeploys(d.deploys)) catalogo.set(i.definicao.name, i);
     // MCP: as ferramentas de cada servidor saem do tools/list, filtradas pela lista do dono. Servidor fora do ar fica de fora desta vez.
     const conexoesMcp = new Map<string, ConexaoMcp>();
@@ -507,7 +510,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // Um executor por sistema; o Ethics Engine autoriza antes de qualquer um rodar.
     const google = d.conexoes ? executorGoogle(d.conexoes, u, d.http ?? fetch) : null;
     // A correlação que o Growth OS devolve vai para a trilha da pessoa, ligada à missão.
-    const growth = (ctx.growthOs || ctx.growthCompras || ctx.growthCodigo) && d.growthOs
+    const growth = (ctx.growthOs || ctx.growthCompras || ctx.growthCodigo || ctx.growthMedia) && d.growthOs
       ? executorGrowthOs(d.growthOs.cliente, (c) => abrir(async (m) => {
         await m.audit.record({
           userId: u,
@@ -531,7 +534,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
           if (!deploys) throw new Error("deploys desligados neste servidor");
           return deploys(sistema, ferramenta, args);
         }
-        if (sistema === SISTEMA_GROWTH_OS || sistema === SISTEMA_GROWTH_OS_COMPRAS || sistema === SISTEMA_GROWTH_OS_CODIGO) {
+        if (sistema === SISTEMA_GROWTH_OS || sistema === SISTEMA_GROWTH_OS_COMPRAS || sistema === SISTEMA_GROWTH_OS_CODIGO || sistema === SISTEMA_GROWTH_OS_MEDIA) {
           if (!growth) throw new Error("Growth OS desligado neste servidor");
           return growth(sistema, ferramenta, args, execucao);
         }

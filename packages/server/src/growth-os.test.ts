@@ -14,7 +14,7 @@ import type { PedidoModelo, RespostaModelo, ResultadoFerramenta } from "@obedien
 import { comoUsuario, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
 import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-de-teste.ts";
 import { AGUARDAR, CONCLUIR, LEMBRAR, executorDeMissoes, type ModeloComGasto } from "./executor.ts";
-import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, executorGrowthOs, idDaMensagemA2A, itensGrowthOs, concederGrowthOs, configGrowthOsDoAmbiente, retirarComprasGrowthOs, retirarGrowthOs, type ConfigGrowthOs } from "./growth-os.ts";
+import { clienteGrowthOs, concederMediaGrowthOs, retirarMediaGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, executorGrowthOs, idDaMensagemA2A, itensGrowthOs, concederGrowthOs, configGrowthOsDoAmbiente, retirarComprasGrowthOs, retirarGrowthOs, type ConfigGrowthOs } from "./growth-os.ts";
 import { processarMissoes } from "./processador.ts";
 
 const T0 = new Date("2026-11-08T12:00:00Z");
@@ -53,7 +53,7 @@ function growthFalso(o: { preco?: string; compraLigada?: boolean; falha?: string
         name: "Growth OS", description: "x", version: "0.1.0",
         supportedInterfaces: [{ url: `${ORIGEM}/api/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
         capabilities: {}, defaultInputModes: ["application/json"], defaultOutputModes: ["application/json"],
-        skills: ["resumo_operacional", "catalogo_marketplace", "comprar_conhecimento", "abrir_tarefa_codigo", "status_tarefa_codigo"].map((id) => ({ id, name: id, description: "x", tags: [] })),
+        skills: ["resumo_operacional", "catalogo_marketplace", "comprar_conhecimento", "abrir_tarefa_codigo", "status_tarefa_codigo", "status_media", "propor_pauta_media"].map((id) => ({ id, name: id, description: "x", tags: [] })),
       });
     }
     if (u.origin === ORIGEM && u.pathname === "/api/a2a") {
@@ -64,6 +64,8 @@ function growthFalso(o: { preco?: string; compraLigada?: boolean; falha?: string
       const skill = ((rpc.params as { message?: { parts?: { data?: { skill?: string } }[] } }).message?.parts?.[0]?.data?.skill) ?? "";
       const tarefa = (data: unknown) => Response.json({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: "t-2", contextId: "c-2", status: { state: "TASK_STATE_COMPLETED" }, artifacts: [{ artifactId: "a", name: skill, parts: [{ data, mediaType: "application/json" }] }] } } });
       // Código (M6): abrir devolve a missão; a situação segue a lista do teste, uma por chamada.
+      if (skill === "propor_pauta_media") return tarefa({ fonte: "growth-os:mission-control/media-engine", aceita: true, erros: [], avisos: [], conteudo_id: "7a1b0c3a-0000-4000-8000-000000000009", estado: "brief" });
+      if (skill === "status_media") return tarefa({ fonte: "growth-os:mission-control/media-engine", conteudos: { brief: 1 }, comercial: { leads: null } });
       if (skill === "abrir_tarefa_codigo") return tarefa({ fonte: "growth-os:software-factory", missao_id: "5e1b0c3a-0000-4000-8000-000000000001", estado: "aguardando_inicio" });
       if (skill === "status_tarefa_codigo") return tarefa(o.situacoes?.[Math.min(situacao++, (o.situacoes?.length ?? 1) - 1)] ?? { estado: "pending" });
       if (skill === "catalogo_marketplace") return tarefa({ fonte: "growth-os:mission-control/marketplace", compra_ligada: o.compraLigada ?? true, ofertas: [{ oferta: "fichas-da-cozinha", preco_micros: o.preco ?? "100000", moeda: "USD", recurso: "conhecimento", escopo: "equipe" }] });
@@ -553,5 +555,83 @@ describe("Growth OS: pedir código (M6), com aprovação, espera e evidência do
     const [fim] = await c.processar(u, r);
     assert.equal(fim!.estado, "completed");
     assert.equal(c.g.recebidos.length, 0);
+  });
+});
+
+describe("Growth OS: Media Engine (status e pauta proposta com aprovação)", () => {
+  const PROPOR = "growth_os_media__propor_pauta";
+  const STATUS = "growth_os__status_media";
+  const PAUTA = { slug: "ia-restaurante-3-tarefas", titulo: "3 tarefas que uma IA pode ajudar a automatizar em um restaurante", palavra_chave: "restaurante" };
+  const aprovar = (c: ReturnType<typeof montar>, u: string, id: string) => c.motor(u, async (m) => m.approve(id, { id: u, kind: "user", strongAuth: true }, (await m.approvals.get(id))!.payloadHash));
+  const mensagens = (c: ReturnType<typeof montar>) => c.g.recebidos.map((r) => (r.params as { message: { messageId: string; parts: { data: Record<string, unknown> }[] } }).message);
+
+  it("o status do Media Engine é leitura do grant de leitura; sem o grant de mídia, propor nem aparece", async () => {
+    const c = montar();
+    const u = "ana-growth";
+    await c.motor(u, (m) => concederGrowthOs(m, c.cfg, u, T0));
+    await c.missao(u, "Como está a produção de vídeos?");
+    const r = roteiro(
+      (p) => {
+        assert.ok(p.tools.some((t) => t.name === STATUS), "status_media vem com a leitura");
+        assert.ok(!p.tools.some((t) => t.name === PROPOR), "propor exige o grant de mídia");
+        return usar("t1", STATUS, { qualquer: "coisa" })();
+      },
+      (p) => {
+        assert.match(resultados(p)[0]!.content, /media-engine/);
+        return concluir("Uma pauta em rascunho; sem leads medidos.")();
+      },
+      encerrar,
+    );
+    const [m] = await c.processar(u, r);
+    assert.equal(m!.desfecho?.tipo, "feito");
+    // Os argumentos do modelo não chegam: só a skill.
+    assert.deepEqual(mensagens(c).map((x) => x.parts[0]!.data), [{ skill: "status_media" }]);
+  });
+
+  it("o grant de mídia: MEDIUM, nada autônomo, só para quem o dono listou; retirar tira", async () => {
+    const c = montar();
+    await c.motor("bia-growth", (m) => concederMediaGrowthOs(m, c.cfg, "bia-growth", T0));
+    const vivos = async () => (await c.motor("bia-growth", (m) => m.grants.list("bia-growth"))).filter((x) => x.systemId === "growth_os_media" && !x.revokedAt);
+    const [g] = await vivos();
+    assert.deepEqual([g!.limits.maxRisk, g!.limits.autonomousUpTo, g!.capability], ["MEDIUM", null, "growth_os_media.*"]);
+    assert.equal(g!.expiresAt.getTime() - T0.getTime(), 30 * 24 * 3600_000);
+    await assert.rejects(c.motor("cris", (m) => concederMediaGrowthOs(m, c.cfg, "cris", T0)), /OBEDIENT_GROWTH_OS_USUARIOS/);
+    await c.motor("bia-growth", (m) => retirarMediaGrowthOs(m, "bia-growth"));
+    assert.equal((await vivos()).length, 0);
+  });
+
+  it("de ponta a ponta: a proposta para e pede aprovação; aprovada, sai uma vez, com messageId da aprovação e só os campos do contrato", async () => {
+    const c = montar();
+    const u = "ana-growth";
+    await c.motor(u, (m) => concederMediaGrowthOs(m, c.cfg, u, T0));
+    await c.missao(u, "Proponha a primeira pauta do canal da Casa de IA.");
+    const r = roteiro(
+      usar("t1", PROPOR, PAUTA),
+      (p) => {
+        assert.match(resultados(p)[0]!.content, /"estado":"brief"/);
+        return concluir("Pauta proposta em rascunho; aguarda roteiro e aprovação editorial no Growth OS.")();
+      },
+      encerrar,
+    );
+    const [esperando] = await c.processar(u, r);
+    assert.equal(esperando!.estado, "waiting_approval");
+    assert.equal(c.g.recebidos.length, 0, "nada sai antes da aprovação");
+    await aprovar(c, u, esperando!.propostaId!);
+    const [fim] = await c.processar(u, r);
+    assert.deepEqual([fim!.estado, fim!.desfecho?.tipo], ["completed", "feito"]);
+    const enviadas = mensagens(c);
+    assert.equal(enviadas.length, 1);
+    assert.equal(enviadas[0]!.messageId, idDaMensagemA2A(esperando!.propostaId!, "growth_os_media.propor_pauta"));
+    assert.deepEqual(enviadas[0]!.parts[0]!.data, { ...PAUTA, skill: "propor_pauta_media" });
+  });
+
+  it("argumento fora do contrato: recusado aqui, nada vai ao Growth OS", async () => {
+    const exec = executorGrowthOs(clienteGrowthOs(configGrowthOsDoAmbiente(ENV)!, growthFalso().f));
+    for (const args of [{ ...PAUTA, publicar: true }, { ...PAUTA, slug: "Com Espaço" }, { ...PAUTA, linha: "viral" }]) {
+      const r = (await exec("growth_os_media", "growth_os_media.propor_pauta", args, { approvalId: "ap-1" } as never)) as { estado: string };
+      assert.equal(r.estado, "recusada");
+    }
+    const semAprovacao = (await exec("growth_os_media", "growth_os_media.propor_pauta", PAUTA, undefined)) as { motivo: string };
+    assert.equal(semAprovacao.motivo, "pauta_sem_aprovacao");
   });
 });

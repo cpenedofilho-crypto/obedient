@@ -40,7 +40,7 @@ import type { EthicsEngine } from "@obedient/ethics-engine";
 import { AGENTE, PRAZO_DO_GRANT_MS, nomeParaModelo } from "@obedient/integrations";
 
 export const SISTEMA_GROWTH_OS = "growth_os";
-const SKILLS = { "growth_os.resumo_operacional": "resumo_operacional", "growth_os.catalogo_marketplace": "catalogo_marketplace" } as const;
+const SKILLS = { "growth_os.resumo_operacional": "resumo_operacional", "growth_os.catalogo_marketplace": "catalogo_marketplace", "growth_os.status_media": "status_media" } as const;
 type Ferramenta = keyof typeof SKILLS;
 
 /** Compras: sistema à parte, para o grant de leitura nunca cobrir uma ação que gasta. */
@@ -61,13 +61,20 @@ export const FINALIDADE_GROWTH_OS_CODIGO = `integracao:${SISTEMA_GROWTH_OS_CODIG
 export const EXPLICACAO_GROWTH_OS_CODIGO =
   "Pedir ao Growth OS mudanças de código nos repositórios que o cadastro de lá libera: cada pedido pede a sua aprovação aqui, vira uma missão que uma pessoa do Growth OS inicia, tem o plano e o relatório aprovados por gente e termina num Pull Request. Nunca faz merge. Ver a situação do pedido é só leitura.";
 
+/** Media Engine: propor pauta é escrita (MEDIUM) num sistema à parte; cada proposta pede a aprovação da pessoa. */
+export const SISTEMA_GROWTH_OS_MEDIA = "growth_os_media";
+const FERRAMENTA_PROPOR_PAUTA = "growth_os_media.propor_pauta";
+export const FINALIDADE_GROWTH_OS_MEDIA = `integracao:${SISTEMA_GROWTH_OS_MEDIA}`;
+export const EXPLICACAO_GROWTH_OS_MEDIA =
+  "Propor pautas de vídeo ao Media Engine da Casa de IA (slug, título e linha editorial): cada proposta pede a sua aprovação aqui e, lá, só cria a pauta em rascunho. Roteiro, render, aprovação editorial, direitos de uso e publicação continuam com pessoas e com os portões do Growth OS. Nada é publicado por esta autoridade.";
+
 export const FINALIDADE_GROWTH_OS = `integracao:${SISTEMA_GROWTH_OS}`;
 /**
  * Finalidade do grant de leitura. Ele cobre TODA ferramenta de leitura do Growth OS (`growth_os.*`, risco
  * baixo), então o texto lista todas: ferramenta de leitura nova entra aqui também. Comprar é outro grant.
  */
 export const EXPLICACAO_GROWTH_OS =
-  "Ler no Growth OS, só leitura e sem dado pessoal: os números da operação da organização nas últimas 24 horas (agentes, execuções, eventos, aprovações e desempenho) e as ofertas à venda no marketplace interno. Não compra nada.";
+  "Ler no Growth OS, só leitura e sem dado pessoal: os números da operação da organização nas últimas 24 horas (agentes, execuções, eventos, aprovações e desempenho), as ofertas à venda no marketplace interno e os números do Media Engine (conteúdos por estado, fila, publicações, orçamento, audiência e funil). Não compra nada.";
 
 export interface ConfigGrowthOs {
   cardUrl: string;
@@ -133,6 +140,7 @@ export function itensGrowthOs(): ItemGovernado[] {
   return [
     leitura("growth_os.resumo_operacional", "Números da operação no Growth OS nas últimas 24 horas: agentes ativos, pausados e falhando; execuções por estado; eventos; aprovações; desempenho. Cada bloco traz a fonte. Sem dado pessoal."),
     leitura("growth_os.catalogo_marketplace", "Ofertas ativas do marketplace interno do Growth OS: identificador, preço em micro-unidades, moeda e escopo do conhecimento vendido. Só leitura: não compra nada."),
+    leitura("growth_os.status_media", "Números do Media Engine da Casa de IA: conteúdos por estado, fila e dead-letter, publicações confirmadas e incertas, orçamento do mês, audiência medida e funil comercial atribuído. Sem título nem dado pessoal; o que não foi medido vem null."),
   ];
 }
 
@@ -206,6 +214,34 @@ export function itensGrowthOsCodigo(): ItemGovernado[] {
   ];
 }
 
+/** A ferramenta de pauta. Só entra no catálogo de quem tem o grant de mídia vigente. */
+export function itensGrowthOsMedia(): ItemGovernado[] {
+  return [{
+    definicao: {
+      name: nomeParaModelo(FERRAMENTA_PROPOR_PAUTA),
+      description:
+        "Propõe uma pauta de vídeo ao Media Engine da Casa de IA. Sempre pede a aprovação da pessoa. Lá, só cria a pauta em rascunho e confere o título (isca de clique ou promessa de resultado são recusadas). Não gera, não aprova e não publica nada. Devolve conteudo_id e o estado.",
+      input_schema: {
+        type: "object",
+        properties: {
+          slug: { type: "string", description: "Identificador curto: minúsculas, números e hífen (3 a 80)." },
+          titulo: { type: "string", description: "Título do vídeo (3 a 200 caracteres), sem promessa de resultado." },
+          linha: { type: "string", enum: ["educativo", "time_machine", "comercial"], description: "Linha editorial (padrão educativo)." },
+          palavra_chave: { type: "string", description: "Palavra-chave que o título deve conter (opcional)." },
+        },
+        required: ["slug", "titulo"],
+        additionalProperties: false,
+      },
+    },
+    chave: `${SISTEMA_GROWTH_OS_MEDIA}/${FERRAMENTA_PROPOR_PAUTA}`,
+    sistema: SISTEMA_GROWTH_OS_MEDIA,
+    ferramenta: FERRAMENTA_PROPOR_PAUTA,
+    risco: "MEDIUM",
+    categoria: "WRITE",
+    finalidade: FINALIDADE_GROWTH_OS_MEDIA,
+  }];
+}
+
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -220,6 +256,18 @@ async function abrirCodigo(enviar: Enviar, a: Record<string, unknown>, approvalI
   if (a.rascunho !== undefined && typeof a.rascunho !== "boolean") return { estado: "recusada", motivo: "rascunho_invalido" };
   const dados = { repositorio: a.repositorio, pedido: a.pedido.trim(), caminhos: a.caminhos, ...(a.rascunho !== undefined ? { rascunho: a.rascunho } : {}) };
   return paraModelo(await enviar("abrir_tarefa_codigo", { messageId: idDaMensagemA2A(approvalId, FERRAMENTA_ABRIR_CODIGO), dados }));
+}
+
+/** Propor a pauta, depois de aprovada. O messageId vem da aprovação: reenviar não cria outra. */
+async function proporPauta(enviar: Enviar, a: Record<string, unknown>, approvalId: string | undefined) {
+  if (!approvalId) return { estado: "recusada", motivo: "pauta_sem_aprovacao" };
+  if (Object.keys(a).some((k) => !["slug", "titulo", "linha", "palavra_chave"].includes(k))) return { estado: "recusada", motivo: "argumento_nao_previsto" };
+  if (typeof a.slug !== "string" || !/^[a-z0-9][a-z0-9-]{2,79}$/.test(a.slug)) return { estado: "recusada", motivo: "slug_invalido" };
+  if (typeof a.titulo !== "string" || a.titulo.trim().length < 3 || a.titulo.length > 200) return { estado: "recusada", motivo: "titulo_invalido" };
+  if (a.linha !== undefined && !["educativo", "time_machine", "comercial"].includes(a.linha as string)) return { estado: "recusada", motivo: "linha_invalida" };
+  if (a.palavra_chave !== undefined && (typeof a.palavra_chave !== "string" || a.palavra_chave.trim().length < 2 || a.palavra_chave.length > 60)) return { estado: "recusada", motivo: "palavra_chave_invalida" };
+  const dados = { slug: a.slug, titulo: a.titulo.trim(), ...(a.linha !== undefined ? { linha: a.linha } : {}), ...(a.palavra_chave !== undefined ? { palavra_chave: (a.palavra_chave as string).trim() } : {}) };
+  return paraModelo(await enviar("propor_pauta_media", { messageId: idDaMensagemA2A(approvalId, FERRAMENTA_PROPOR_PAUTA), dados }));
 }
 
 async function statusCodigo(enviar: Enviar, a: Record<string, unknown>) {
@@ -303,6 +351,7 @@ export function executorGrowthOs(cliente: ClienteA2A, registrar?: (c: Correlacao
     if (sistema === SISTEMA_GROWTH_OS_COMPRAS && ferramenta === FERRAMENTA_COMPRA) return comprar(enviar, argumentos, execucao?.approvalId);
     if (sistema === SISTEMA_GROWTH_OS_CODIGO && ferramenta === FERRAMENTA_ABRIR_CODIGO) return abrirCodigo(enviar, argumentos, execucao?.approvalId);
     if (sistema === SISTEMA_GROWTH_OS_CODIGO && ferramenta === FERRAMENTA_STATUS_CODIGO) return statusCodigo(enviar, argumentos);
+    if (sistema === SISTEMA_GROWTH_OS_MEDIA && ferramenta === FERRAMENTA_PROPOR_PAUTA) return proporPauta(enviar, argumentos, execucao?.approvalId);
     if (sistema !== SISTEMA_GROWTH_OS || !(ferramenta in SKILLS)) throw new Error("ferramenta do Growth OS desconhecida");
     // Os argumentos do modelo não chegam ao Growth OS: a skill é escolhida aqui, pela ferramenta autorizada.
     return paraModelo(await enviar(SKILLS[ferramenta as Ferramenta], { messageId: `obedient-${randomUUID()}` }));
@@ -399,4 +448,34 @@ export async function retirarCodigoGrowthOs(motor: EthicsEngine, userId: string)
 
 export async function temCodigoGrowthOs(motor: EthicsEngine, userId: string, agora: Date): Promise<boolean> {
   return (await motor.grants.list(userId)).some((g) => g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_CODIGO && !g.revokedAt && g.expiresAt > agora);
+}
+
+/**
+ * Concede à pessoa a autoridade de PROPOR PAUTAS ao Media Engine do Growth OS. Ato explícito do dono do servidor,
+ * pela linha de comando, só para quem está em OBEDIENT_GROWTH_OS_USUARIOS. Propor é escrita MEDIUM e nada é
+ * autônomo: cada proposta pede a aprovação da pessoa. Ler os números do Media Engine é do grant de leitura.
+ */
+export async function concederMediaGrowthOs(motor: EthicsEngine, cfg: ConfigGrowthOs, userId: string, agora: Date, concedidoPor: string = userId): Promise<void> {
+  if (!cfg.usuarios.has(userId)) throw new Error("essa pessoa não está em OBEDIENT_GROWTH_OS_USUARIOS");
+  await retirarMediaGrowthOs(motor, userId);
+  await motor.grants.grant(
+    {
+      userId,
+      agentId: AGENTE,
+      systemId: SISTEMA_GROWTH_OS_MEDIA,
+      capability: `${SISTEMA_GROWTH_OS_MEDIA}.*`,
+      purpose: EXPLICACAO_GROWTH_OS_MEDIA,
+      limits: { maxRisk: "MEDIUM", autonomousUpTo: null, maxAmount: null, amountField: null },
+      expiresAt: new Date(agora.getTime() + PRAZO_DO_GRANT_MS),
+    },
+    concedidoPor,
+  );
+}
+
+export async function retirarMediaGrowthOs(motor: EthicsEngine, userId: string): Promise<void> {
+  for (const g of await motor.grants.list(userId)) if (g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_MEDIA && !g.revokedAt) await motor.grants.revoke(g.id, userId);
+}
+
+export async function temMediaGrowthOs(motor: EthicsEngine, userId: string, agora: Date): Promise<boolean> {
+  return (await motor.grants.list(userId)).some((g) => g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_MEDIA && !g.revokedAt && g.expiresAt > agora);
 }
