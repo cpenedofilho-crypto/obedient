@@ -33,10 +33,12 @@ import { type PlanoDaMissao, type TarefaDoPlano, hashDoPlano, lerTarefas } from 
 import { type Criterio, type Evidencia, problemasDosCriterios, textoNaoVerificada, verificar } from "./verificacao.ts";
 
 import { type Mandato, TETO_MENSAL_CENTAVOS, inicioDoMes, lerMandato, problemasDoMandato } from "./mandato.ts";
+import { ESTRATEGIAS_AUTORIZADAS, ESTRATEGIA_INICIAL, type Estrategia, FALHAS_POR_ESTRATEGIA, MAX_HISTORICO, type Progresso, decidirEstrategia, estrategiaConhecida, evidenciaDeProgresso } from "./anti-estagnacao.ts";
 
 export * from "./verificacao.ts";
 export * from "./mandato.ts";
 export * from "./plano.ts";
+export * from "./anti-estagnacao.ts";
 
 /**
  * Estados da missão (decisão D20, marco M2). `planning` e `verifying` já estão na tabela, mas só entram
@@ -121,6 +123,13 @@ export interface Missao {
   plano: PlanoDaMissao | null;
   /** Quantas vezes a missão já esperou um sistema externo (M6). */
   esperas: number;
+  /**
+   * Antiestagnação: a abordagem das próximas tentativas (lista fechada, ESTRATEGIAS_AUTORIZADAS) e uma
+   * entrada por falha passageira, com a evidência de progresso que o REGISTRO mostrou (nunca o modelo).
+   * Trocar de estratégia não amplia ferramenta, grant, mandato, teto nem tentativas.
+   */
+  estrategia: Estrategia;
+  historicoEstrategia: Progresso[];
   estado: EstadoMissao;
   /** Por que parou e o que a pessoa pode fazer (só quando blocked). */
   impedimento: string | null;
@@ -194,6 +203,11 @@ export interface MissionStore {
   tarefasFeitas(missionId: string, versao: number): Promise<string[]>;
   /** Marca a tarefa feita; false se já estava feita. */
   marcarTarefaFeita(m: Missao, versao: number, chave: string, em: Date): Promise<boolean>;
+  /**
+   * Evidência de progresso da tentativa (antiestagnação): o hash dos efeitos NOVOS que o registro mostra
+   * nela (escrita concluída, tarefa feita), ou null. Leitura e efeito repetido não contam.
+   */
+  progressoDaTentativa(missionId: string, tentativa: number): Promise<string | null>;
 }
 
 export class InMemoryMissionStore implements MissionStore {
@@ -242,7 +256,18 @@ export class InMemoryMissionStore implements MissionStore {
     if (f.has(chave)) return false;
     f.add(chave);
     this.feitas.set(`${m.id}:${versao}`, f);
+    this.registrarEfeito(m.id, `tarefa:${versao}:${chave}`, m.tentativas);
     return true;
+  }
+  private readonly efeitos = new Map<string, { efeito: string; tentativa: number }[]>();
+  /** Efeito verificado de uma tentativa (em memória; no Postgres vem de mission_steps e mission_tasks). */
+  registrarEfeito(missionId: string, efeito: string, tentativa: number) {
+    const l = this.efeitos.get(missionId) ?? [];
+    l.push({ efeito, tentativa });
+    this.efeitos.set(missionId, l);
+  }
+  async progressoDaTentativa(missionId: string, tentativa: number) {
+    return evidenciaDeProgresso((this.efeitos.get(missionId) ?? []).filter((e) => e.tentativa <= tentativa), tentativa);
   }
 }
 
@@ -301,6 +326,8 @@ export class Missoes {
       reservadaAte: null,
       cerca: 0,
       reservadaPor: null,
+      estrategia: ESTRATEGIA_INICIAL,
+      historicoEstrategia: [],
       custoCentavos: 0,
       tetoCustoCentavos: teto,
       propostaId: null,
@@ -574,9 +601,16 @@ export class Missoes {
       }
       case "falha_temporaria": {
         m.rodada = r.rodada ?? null;
+        // Antiestagnação: a evidência vem do registro (store), não do resultado da tentativa.
+        const evidencia = await this.store.progressoDaTentativa(m.id, m.tentativas);
+        const atual: Estrategia = estrategiaConhecida(m.estrategia) ? m.estrategia : ESTRATEGIA_INICIAL;
+        m.historicoEstrategia = [...(m.historicoEstrategia ?? []), { estrategia: atual, evidencia }].slice(-MAX_HISTORICO);
+        const decisao = decidirEstrategia(m.historicoEstrategia, ESTRATEGIAS_AUTORIZADAS, FALHAS_POR_ESTRATEGIA);
         if (m.tentativas >= m.maxTentativas) {
           this.mudar(m, "blocked");
-          m.impedimento = `Tentou ${m.tentativas} vez(es) e não conseguiu. Último erro: ${curto(String(r.erro), 200)}. Diga se quer tentar de novo ou cancelar.`;
+          const semEfeito = m.historicoEstrategia.every((p) => p.evidencia === null);
+          const abordagens = new Set(m.historicoEstrategia.map((p) => p.estrategia)).size;
+          m.impedimento = `Tentou ${m.tentativas} vez(es) e não conseguiu. Último erro: ${curto(String(r.erro), 200)}.${semEfeito ? ` Nenhuma tentativa produziu efeito novo confirmado (${abordagens} abordagem(ns)).` : ""} Diga se quer tentar de novo ou cancelar.`;
         } else if (m.custoCentavos >= m.tetoCustoCentavos) {
           this.mudar(m, "blocked");
           m.impedimento = this.textoTeto(m);
@@ -584,14 +618,24 @@ export class Missoes {
           // O teto do mês (D21) acabou nesta tentativa: aumentar o teto da missão não ajudaria.
           this.mudar(m, "blocked");
           m.impedimento = this.textoTetoMensal();
+        } else if (decisao.tipo === "bloquear") {
+          // Alternativas esgotadas: parar com o motivo, em vez de gastar o resto das tentativas repetindo.
+          this.mudar(m, "blocked");
+          m.impedimento = `Tentou ${m.tentativas} vez(es), em ${ESTRATEGIAS_AUTORIZADAS.length} abordagens, sem nenhum efeito novo confirmado. Último erro: ${curto(String(r.erro), 200)}. Diga se quer tentar de novo ou cancelar.`;
         } else {
           this.mudar(m, "retrying");
           m.proximaTentativaEm = new Date(this.clock.now().getTime() + intervaloDepois(m.tentativas));
+          if (decisao.tipo === "alternar" && estrategiaConhecida(decisao.estrategia) && decisao.estrategia !== atual) {
+            m.estrategia = decisao.estrategia;
+            // Abordagem nova começa conversa nova; o que já foi feito continua no registro de passos.
+            m.rodada = null;
+          }
         }
         // Impedida, a missão recomeça do zero se a pessoa mandar tentar de novo.
         if (m.estado === "blocked") m.rodada = null;
         if (!(await this.salvar(m))) return this.descartada(reservada, r.tipo);
-        await this.registrar(m, "mission.attempt_failed", "failed", sobre);
+        await this.registrar(m, "mission.attempt_failed", "failed", [...sobre, evidencia ? "com efeito novo confirmado" : "sem efeito novo confirmado"]);
+        if (m.estrategia !== atual) await this.registrar(m, "mission.strategy_changed", "info", [`${atual} → ${m.estrategia}`]);
         if (m.estado === "blocked") await this.registrar(m, "mission.blocked", "info", [curto(m.impedimento!, 200)]);
         return m;
       }
@@ -654,6 +698,8 @@ export class Missoes {
     m.impedimento = null;
     m.tentativas = 0;
     m.esperas = 0;
+    m.estrategia = ESTRATEGIA_INICIAL;
+    m.historicoEstrategia = [];
     m.propostaId = null;
     m.rodada = null;
     m.proximaTentativaEm = this.clock.now();
