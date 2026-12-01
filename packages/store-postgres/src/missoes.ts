@@ -32,6 +32,9 @@ interface LinhaMissao {
   esperas: number;
   estrategia: string | null;
   historico_estrategia: unknown;
+  espera_desde: unknown;
+  espera_situacao: string | null;
+  esperas_sem_mudanca: number | null;
   mandato_ambientes: Ambiente[] | null;
   plano_versao: number;
   plano_hash: string | null;
@@ -66,6 +69,9 @@ const paraMissao = (r: LinhaMissao): Missao => ({
   esperas: Number(r.esperas ?? 0),
   estrategia: estrategiaConhecida(r.estrategia) ? r.estrategia : ESTRATEGIA_INICIAL,
   historicoEstrategia: lerHistorico(r.historico_estrategia),
+  esperaDesde: data(r.espera_desde),
+  esperaSituacao: r.espera_situacao ?? null,
+  esperasSemMudanca: Number(r.esperas_sem_mudanca ?? 0),
   planoVersao: Number(r.plano_versao ?? 0),
   // As tarefas entram depois (comPlano), numa consulta à parte.
   plano: r.plano_hash ? { versao: Number(r.plano_versao), hash: r.plano_hash, aprovadoEm: data(r.plano_aprovado_em), tarefas: [] } : null,
@@ -161,12 +167,12 @@ export class PgMissionStore implements MissionStore {
          proxima_tentativa_em = $8, custo_centavos = $9, teto_custo_centavos = $10, proposta_id = $11, atualizada_em = $12, versao = $13,
          rodada = $14::jsonb, reservada_ate = $15, cerca = $16, reservada_por = $17,
          plano_versao = $18, plano_hash = $19, plano_aprovado_em = $20, esperas = $21,
-         estrategia = $22, historico_estrategia = $23::jsonb
+         estrategia = $22, historico_estrategia = $23::jsonb, espera_desde = $24, espera_situacao = $25, esperas_sem_mudanca = $26
        where id = $1 and versao = $2 returning id`,
       [m.id, versaoLida, m.estado, m.impedimento, m.desfecho?.tipo ?? null, m.desfecho?.explicacao ?? null, m.tentativas,
         m.proximaTentativaEm, m.custoCentavos, m.tetoCustoCentavos, m.propostaId, m.atualizadaEm, m.versao, json(m.rodada), m.reservadaAte, m.cerca, m.reservadaPor,
         m.planoVersao, m.plano?.hash ?? null, m.plano?.aprovadoEm ?? null, m.esperas ?? 0,
-        m.estrategia ?? "direta", JSON.stringify(m.historicoEstrategia ?? [])],
+        m.estrategia ?? "direta", JSON.stringify(m.historicoEstrategia ?? []), m.esperaDesde ?? null, m.esperaSituacao ?? null, m.esperasSemMudanca ?? 0],
     );
     return rows.length > 0;
   }

@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ManualClock } from "@obedient/core";
 import { AuditTrail, EthicsEngine, InMemoryAuditSink } from "@obedient/ethics-engine";
-import { ESPERA_MAXIMA_MS, ESPERA_MINIMA_MS, InMemoryMissionStore, MAX_ESPERAS, Missoes } from "./index.ts";
+import { ESPERA_MAXIMA_MS, ESPERA_MINIMA_MS, ESPERA_SEM_MUDANCA_MAXIMA_MS, InMemoryMissionStore, MAX_ESPERAS, MAX_ESPERAS_SEM_MUDANCA, Missoes } from "./index.ts";
 
 const T0 = new Date("2026-11-20T12:00:00Z");
 const setup = () => {
@@ -47,7 +47,9 @@ describe("espera por sistema externo (D20, M6)", () => {
     const m = await missoes.criar("ana", "obedient", "x");
     let fim = m;
     for (let i = 0; i <= MAX_ESPERAS; i++) {
-      fim = await missoes.avancar(m.id, async () => ({ tipo: "aguardando_externo", ate: new Date(clock.now().getTime() + ESPERA_MINIMA_MS), motivo: "x", custoCentavos: 0 }));
+      // O outro sistema anda a cada espera (situação nova): só o teto de esperas para a missão.
+      const situacao = i.toString(16).padStart(64, "0");
+      fim = await missoes.avancar(m.id, async () => ({ tipo: "aguardando_externo", ate: new Date(clock.now().getTime() + ESPERA_MINIMA_MS), motivo: "x", custoCentavos: 0, situacao }));
       clock.advance(ESPERA_MINIMA_MS);
     }
     assert.equal(fim.estado, "blocked");
@@ -61,5 +63,69 @@ describe("espera por sistema externo (D20, M6)", () => {
     const m = await missoes.criar("ana", "obedient", "x", { planejar: true });
     const f = await missoes.avancar(m.id, esperar(3_600_000));
     assert.deepEqual([f.estado, f.esperas], ["retrying", 0]);
+  });
+});
+
+describe("espera que não muda nada (Autonomous Loop Engine V1)", () => {
+  const H = (c: string) => c.repeat(64);
+  const esperarCom = (situacao?: string) => async () => ({ tipo: "aguardando_externo" as const, ate: new Date(0), motivo: "o Growth OS espera uma pessoa", custoCentavos: 1, ...(situacao ? { situacao } : {}) });
+
+  it("a mesma situação lida, espera após espera, para a missão em MAX_ESPERAS_SEM_MUDANCA e chama a pessoa", async () => {
+    const { missoes, clock } = setup();
+    const m = await missoes.criar("ana", "obedient", "Esperar o PR");
+    let d = await missoes.avancar(m.id, esperarCom(H("a")));
+    for (let i = 0; i < MAX_ESPERAS_SEM_MUDANCA; i++) {
+      clock.advance(ESPERA_MINIMA_MS);
+      d = await missoes.avancar(m.id, esperarCom(H("a")));
+    }
+    assert.equal(d.estado, "blocked");
+    assert.equal(d.esperasSemMudanca, MAX_ESPERAS_SEM_MUDANCA);
+    assert.match(d.impedimento!, /sem nenhuma mudança lá nem aqui/);
+  });
+
+  it("a situação que muda zera a contagem: a espera segue enquanto o outro lado anda", async () => {
+    const { missoes, clock } = setup();
+    const m = await missoes.criar("ana", "obedient", "Esperar o PR");
+    let d = await missoes.avancar(m.id, esperarCom(H("0")));
+    for (let i = 1; i <= MAX_ESPERAS_SEM_MUDANCA + 3; i++) {
+      clock.advance(ESPERA_MINIMA_MS);
+      d = await missoes.avancar(m.id, esperarCom(H(i.toString(16))));
+    }
+    assert.deepEqual([d.estado, d.esperasSemMudanca], ["retrying", 0]);
+  });
+
+  it("esperar sem ler a situação conta como sem mudança (não há prova de que algo andou)", async () => {
+    const { missoes, clock } = setup();
+    const m = await missoes.criar("ana", "obedient", "Esperar");
+    let d = await missoes.avancar(m.id, esperarCom());
+    for (let i = 0; i < MAX_ESPERAS_SEM_MUDANCA - 1; i++) {
+      clock.advance(ESPERA_MINIMA_MS);
+      d = await missoes.avancar(m.id, esperarCom());
+    }
+    assert.equal(d.estado, "blocked");
+  });
+
+  it("48 h sem mudança param a missão mesmo com poucas esperas (agendador atrasado)", async () => {
+    const { missoes, clock } = setup();
+    const m = await missoes.criar("ana", "obedient", "Esperar");
+    let d = await missoes.avancar(m.id, esperarCom(H("a")));
+    // O agendador atrasou (cada volta 12 h depois da hora): o tempo para antes da contagem.
+    for (let i = 0; i < 9 && d.estado !== "blocked"; i++) {
+      clock.advance(ESPERA_SEM_MUDANCA_MAXIMA_MS / 4);
+      d = await missoes.avancar(m.id, esperarCom(H("a")));
+    }
+    assert.equal(d.estado, "blocked");
+    assert.match(d.impedimento!, /\(48 h\)/);
+    assert.ok(d.esperasSemMudanca < MAX_ESPERAS_SEM_MUDANCA, "parou pelo tempo, não pela contagem");
+  });
+
+  it("situação fora do formato de hash é ignorada (não vira prova de mudança)", async () => {
+    const { missoes, clock } = setup();
+    const m = await missoes.criar("ana", "obedient", "Esperar");
+    let d = await missoes.avancar(m.id, esperarCom("o agente disse que mudou"));
+    clock.advance(ESPERA_MINIMA_MS);
+    d = await missoes.avancar(m.id, esperarCom("mudou de novo, confia"));
+    assert.equal(d.esperasSemMudanca, 2);
+    assert.equal(d.esperaSituacao, null);
   });
 });

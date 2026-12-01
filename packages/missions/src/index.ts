@@ -101,6 +101,14 @@ export const PRAZO_RESERVA_MS = 15 * 60_000;
 export const ESPERA_MINIMA_MS = 5 * 60_000;
 export const ESPERA_MAXIMA_MS = 6 * 3_600_000;
 export const MAX_ESPERAS = 30;
+/**
+ * Espera que não muda nada (Autonomous Loop Engine V1): a espera continua não gastando tentativa, mas
+ * conta como sem progresso quando nem a situação lida no outro sistema nem o registro mudaram. Com
+ * MAX_ESPERAS_SEM_MUDANCA seguidas, ou ESPERA_SEM_MUDANCA_MAXIMA_MS desde a última mudança, a missão
+ * para e chama a pessoa, em vez de dormir e acordar por dias.
+ */
+export const MAX_ESPERAS_SEM_MUDANCA = 6;
+export const ESPERA_SEM_MUDANCA_MAXIMA_MS = 48 * 3_600_000;
 /** Dono da reserva quando quem reserva não se identifica (testes, uso em memória). */
 export const DONO_PADRAO = "processo";
 
@@ -123,6 +131,12 @@ export interface Missao {
   plano: PlanoDaMissao | null;
   /** Quantas vezes a missão já esperou um sistema externo (M6). */
   esperas: number;
+  /** Desde quando a missão espera sem nenhuma mudança (null: não está esperando, ou acabou de mudar). */
+  esperaDesde: Date | null;
+  /** Hash da última situação lida no outro sistema (vem do resultado da ferramenta, nunca do modelo). */
+  esperaSituacao: string | null;
+  /** Esperas seguidas em que nem a situação lida nem o registro mudaram. */
+  esperasSemMudanca: number;
   /**
    * Antiestagnação: a abordagem das próximas tentativas (lista fechada, ESTRATEGIAS_AUTORIZADAS) e uma
    * entrada por falha passageira, com a evidência de progresso que o REGISTRO mostrou (nunca o modelo).
@@ -179,7 +193,9 @@ export type ResultadoTentativa = { custoCentavos: number } & (
   // O planejador (M5) entregou as tarefas; a missão espera a pessoa aprovar o plano.
   | { tipo: "plano"; tarefas: TarefaDoPlano[] }
   // Outro sistema está trabalhando (M6): a missão volta em `ate` e continua a conversa, sem gastar tentativa.
-  | { tipo: "aguardando_externo"; ate: Date; motivo: string; rodada?: unknown }
+  // `situacao`: hash da situação que a ferramenta de status do outro sistema devolveu nesta tentativa
+  // (o executor calcula do resultado governado; ausente = não leu, e conta como sem mudança).
+  | { tipo: "aguardando_externo"; ate: Date; motivo: string; rodada?: unknown; situacao?: string }
 );
 
 export type Executor = (m: Missao) => Promise<ResultadoTentativa>;
@@ -328,6 +344,9 @@ export class Missoes {
       reservadaPor: null,
       estrategia: ESTRATEGIA_INICIAL,
       historicoEstrategia: [],
+      esperaDesde: null,
+      esperaSituacao: null,
+      esperasSemMudanca: 0,
       custoCentavos: 0,
       tetoCustoCentavos: teto,
       propostaId: null,
@@ -490,6 +509,12 @@ export class Missoes {
     if (m.estado !== "planning" && r.tipo === "plano") r = { tipo: "falha_temporaria", erro: "plano fora da hora de planejar", custoCentavos: r.custoCentavos };
     if (m.estado === "planning" && r.tipo === "aguardando_externo") r = { tipo: "falha_temporaria", erro: "o planejador não espera sistema externo", custoCentavos: r.custoCentavos };
 
+    // Qualquer desfecho que não seja esperar encerra o trecho de espera.
+    if (r.tipo !== "aguardando_externo") {
+      m.esperaDesde = null;
+      m.esperasSemMudanca = 0;
+    }
+
     switch (r.tipo) {
       case "plano": {
         const lido = lerTarefas(r.tarefas);
@@ -568,6 +593,28 @@ export class Missoes {
         await this.registrar(m, "mission.waiting_approval", "approval_required", sobre);
         return m;
       case "aguardando_externo": {
+        const efeito = await this.store.progressoDaTentativa(m.id, m.tentativas);
+        const situacao = typeof r.situacao === "string" && /^[0-9a-f]{64}$/.test(r.situacao) ? r.situacao : null;
+        const mudou = efeito !== null || (situacao !== null && situacao !== m.esperaSituacao);
+        const agoraMs = this.clock.now().getTime();
+        if (mudou) {
+          m.esperasSemMudanca = 0;
+          m.esperaDesde = this.clock.now();
+        } else {
+          m.esperasSemMudanca = (m.esperasSemMudanca ?? 0) + 1;
+          m.esperaDesde = m.esperaDesde ?? this.clock.now();
+        }
+        if (situacao) m.esperaSituacao = situacao;
+        const parado = agoraMs - m.esperaDesde.getTime();
+        if (m.esperasSemMudanca >= MAX_ESPERAS_SEM_MUDANCA || parado >= ESPERA_SEM_MUDANCA_MAXIMA_MS) {
+          this.mudar(m, "blocked");
+          const horas = Math.floor(parado / 3_600_000);
+          m.impedimento = `Esperou o outro sistema ${m.esperasSemMudanca} vez(es) seguidas${horas ? ` (${horas} h)` : ""} sem nenhuma mudança lá nem aqui. Confira o que travou do outro lado; depois mande tentar de novo ou cancele.`;
+          m.rodada = null;
+          if (!(await this.salvar(m))) return this.descartada(reservada, r.tipo);
+          await this.registrar(m, "mission.blocked", "info", [...sobre, "espera sem mudança"]);
+          return m;
+        }
         if (m.esperas >= MAX_ESPERAS) {
           this.mudar(m, "blocked");
           m.impedimento = `Esperou o outro sistema ${m.esperas} vezes e ele ainda não terminou. Confira lá; depois mande tentar de novo ou cancele.`;
@@ -700,6 +747,8 @@ export class Missoes {
     m.esperas = 0;
     m.estrategia = ESTRATEGIA_INICIAL;
     m.historicoEstrategia = [];
+    m.esperaDesde = null;
+    m.esperasSemMudanca = 0;
     m.propostaId = null;
     m.rodada = null;
     m.proximaTentativaEm = this.clock.now();

@@ -515,6 +515,9 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // Espera pedida pelo agente nesta tentativa, e o PR que a situação da tarefa de código mostrou.
     let espera: { ate: Date; motivo: string } | null = null;
     let prVisto: PrVisto | null = null;
+    // Hash da última situação que a ferramenta de status do outro sistema devolveu nesta tentativa (o dado
+    // governado, nunca o texto do modelo): a missão compara com a da espera anterior para saber se mudou.
+    let situacaoVista: string | null = null;
     // Somente provas de leituras efetivamente concluídas nesta tentativa. Nunca confiar em IDs do modelo.
     const leiturasConfirmadas: { identificador: string; ferramenta: string; resultado?: unknown }[] = [];
 
@@ -654,7 +657,10 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       if (!governada) return { status: "denied", motivo: "integrações desligadas neste servidor", approvalId: null, resultado: null };
       const res = await governada(item, args, approvalId);
       if (res.status === "succeeded") externo = true;
-      if (res.status === "succeeded" && item.chave === CHAVE_STATUS_CODIGO) prVisto = prDaSituacao(res.resultado) ?? prVisto;
+      if (res.status === "succeeded" && item.chave === CHAVE_STATUS_CODIGO) {
+        prVisto = prDaSituacao(res.resultado) ?? prVisto;
+        situacaoVista = payloadHash((res.resultado as { conteudo_externo?: { dados?: unknown } } | null)?.conteudo_externo?.dados ?? null);
+      }
       return res;
     };
     // Ferramenta governada: o INÍCIO é gravado antes da chamada; sem ele gravado, a chamada não sai.
@@ -730,7 +736,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
         if (aguardar) {
           r.estado.messages.push({ role: "user", content: "A espera terminou. Confira de novo a situação no outro sistema e siga: espere de novo, se ainda não terminou, ou conclua." });
           const g = guardar(null);
-          return g ? { tipo: "aguardando_externo", ate: aguardar.ate, motivo: aguardar.motivo, rodada: g, custoCentavos } : longaDemais;
+          return g ? { tipo: "aguardando_externo", ate: aguardar.ate, motivo: aguardar.motivo, rodada: g, custoCentavos, ...(situacaoVista ? { situacao: situacaoVista } : {}) } : longaDemais;
         }
         // Terminou sem dizer o desfecho: não é "feito". A próxima tentativa continua a conversa e pede o desfecho.
         r.estado.messages.push({ role: "user", content: `Você terminou sem chamar ${CONCLUIR}. Chame agora, com o desfecho real.` });
