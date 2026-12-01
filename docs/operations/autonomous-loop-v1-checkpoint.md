@@ -6,8 +6,9 @@ por aqui. Só entra o que foi conferido: commit, teste rodado ou consulta feita.
 ## Estado atual (01/12/2026)
 
 - **Base:** `main` em `e4a8311`. O PR estava 3 commits à frente, no HEAD `12104d1`, com a CI #239 verde.
-- **Status: PARCIAL.** A antiestagnação está ligada ao executor real e a prova de conceito roda com o
-  motor real. Ainda faltam a entrada autenticada de eventos externos e a homologação isolada.
+- **Status: PARCIAL.** A antiestagnação está ligada ao executor real, a prova de conceito roda com o
+  motor real e a entrada autenticada de eventos externos existe. Ainda faltam o teste de falha injetada
+  durante a persistência e a homologação isolada.
 - **Produção e `main` não foram alteradas.** As migrations `0018` e `0019` não foram aplicadas em lugar
   nenhum fora dos bancos descartáveis de teste.
 
@@ -38,6 +39,14 @@ por aqui. Só entra o que foi conferido: commit, teste rodado ou consulta feita.
    - `schema_migrations` só é lida por `obedient_metrics`, pelo `/ready`. Sem a política dela, o `/ready` daria 503: o teste de saúde pegou isso antes do commit.
    - Diagnóstico corrigido: nenhuma das duas tabelas tem dado de pessoa. A mudança só fecha o alerta do Supabase.
 3. **Prova de conceito com o motor real** (`packages/server/src/poc-loop.test.ts`).
+4. **Entrada de eventos externos** (`packages/server/src/eventos-externos.ts`):
+   - rota `POST /api/eventos/externos/<fonte>`;
+   - assinatura HMAC-SHA256 de `<timestamp>.<corpo>` com o segredo da fonte, lido pelo nome da variável e comparado em tempo constante;
+   - janela de 5 min contra replay tardio, e o mesmo id vira duplicado (sem gravar de novo) ou conflito pelo barramento;
+   - escopo por fonte: só as pessoas que o dono listou para ela;
+   - formato fechado, com o conteúdo entrando como dado (`metadata.nao_confiavel`);
+   - não executa nada nem amplia poder;
+   - configuração: `OBEDIENT_EVENTOS_EXTERNOS="<fonte>:<NOME_DA_VARIAVEL>:<pessoa>|<pessoa>"`. Sem ela, a rota não existe.
 
 ## Prova de conceito
 
@@ -76,7 +85,7 @@ O que o teste confere:
 | 7 | Deduplicação e idempotência | `event-bus/barramento.test.ts`: "idempotente: mesma chave e conteúdo…"; `growth-os.test.ts`: "a resposta da compra se perde…"; prova de conceito | passa |
 | 8 | Respeito ao orçamento | `executor.test.ts`: "teto de custo: …", "teto do mês (D21)…"; `index.test.ts`: "teto de custo: conferido antes e depois…" | passa |
 | 9 | Encerramento e cancelamento | `executor.test.ts`: "parar no meio da tentativa…"; `index.test.ts`: "cancelada no meio da tentativa…" | passa |
-| 10 | Evento autenticado aceito e evento inválido recusado | `agendador-eventos.test.ts` cobre só o barramento **interno**. **Não existe entrada de evento externo no servidor** | **pendente** |
+| 10 | Evento autenticado aceito e evento inválido recusado | `eventos-externos.test.ts` (8): assinado aceito uma vez; assinatura errada, segredo de outra fonte, corpo adulterado e fonte desconhecida dão 401; fora da janela; replay vira duplicado ou conflito; escopo; formato; instrução no evento não amplia nada | passa (novo) |
 | 11 | Consistência após reinício do worker | `index.test.ts`: "reserva com prazo: o processo cai…"; `executor.test.ts`: "reserva tomada NO MEIO da tentativa…"; prova de conceito | passa |
 | 12 | Independência entre missões e pessoas | `index.test.ts`: "uma pessoa não mexe na missão de outra"; `passos.test.ts` (RLS); `estagnacao.test.ts` (progresso de uma missão não conta para outra) | passa |
 
@@ -93,11 +102,12 @@ Testes complementares:
 
 - `npm run typecheck`: ok.
 - `npm test` em 01/12, depois da `0019`: 779 testes, 778 passaram, 0 falharam, 1 foi pulado (só roda em Postgres real).
+- `npm test` em 01/12, com os eventos externos: 787 testes, 786 passaram, 0 falharam, 1 foi pulado.
 - `npm run licenses`: ok.
 
 ## Pendências reais
 
-1. **Entrada de evento externo (laço proativo).** Uma rota com assinatura HMAC por fonte e janela de tempo contra replay, que deduplique pela chave do barramento e trate o conteúdo como dado não confiável. O evento só pode acordar o que já existe: nunca amplia grant nem mandato. O cenário 10 depende disso.
+1. **Reação a eventos externos.** O evento já entra no barramento. Falta um consumidor que acorde uma missão existente da pessoa: hoje nenhum consome `integration.event.received`. Isso é decisão do dono: qual evento acorda qual missão.
 2. **Teste de falha injetada durante a persistência** (complementar).
 3. **Homologação.** O OBEDIENT roda no Railway (não na Vercel), e não há ambiente comprovadamente isolado (D25 pendente). A validação foi local, com banco descartável.
 4. **Migrations `0018` e `0019`:** aplicar só por ordem do dono (D23/D30), na ordem de sempre: migrar, depois publicar.
@@ -105,4 +115,4 @@ Testes complementares:
 
 ## Próxima ação executável
 
-Implementar a pendência 1: a rota de entrada em `packages/server/src/api.ts`, com o segredo de cada fonte lido de uma variável pelo nome, e os testes de evento válido, assinatura errada, timestamp fora da janela, replay e escopo.
+Escrever o teste de falha injetada durante a persistência (pendência 2): um store que falha no `update` da conclusão. A missão deve continuar devida e a próxima tentativa não pode repetir efeito.
