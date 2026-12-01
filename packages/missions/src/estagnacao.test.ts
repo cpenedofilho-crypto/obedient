@@ -131,6 +131,37 @@ describe("antiestagnação na missão", () => {
   });
 });
 
+describe("antiestagnação com plano aprovado", () => {
+  it("escrita que não fecha tarefa não é progresso; tarefa concluída é", async () => {
+    const { clock, store, missoes } = setup();
+    const m = await missoes.criar("ana", "obedient", "Organizar a semana", { maxTentativas: 5, planejar: true });
+    const plano: Executor = async () => ({ tipo: "plano", tarefas: [{ chave: "ler", titulo: "Ler a agenda", dependeDe: [] }, { chave: "avisar", titulo: "Avisar", dependeDe: ["ler"] }], custoCentavos: 0 });
+    const proposta = await missoes.avancar(m.id, plano);
+    await missoes.aprovarPlano("ana", m.id, proposta.plano!.hash);
+    // Duas tentativas com escritas diferentes, nenhuma tarefa fechada: sem progresso → troca de estratégia.
+    const escritas = tentativas(store, ["escrita:a", "escrita:b", null]);
+    let d = await missoes.avancar(m.id, escritas);
+    clock.advance(intervaloDepois(d.tentativas) + 1);
+    d = await missoes.avancar(m.id, escritas);
+    assert.equal(d.estrategia, "diagnosticar", "escrever coisas novas sem fechar tarefa não engana a antiestagnação");
+    // Agora fecha uma tarefa: é progresso.
+    clock.advance(intervaloDepois(d.tentativas) + 1);
+    const fecha: Executor = async (x) => {
+      await missoes.marcarTarefaFeita(x, "ler");
+      return { tipo: "falha_temporaria", erro: "falta avisar", custoCentavos: 0 };
+    };
+    d = await missoes.avancar(m.id, fecha);
+    assert.ok(d.historicoEstrategia.at(-1)!.evidencia, "tarefa concluída conta");
+  });
+
+  it("sem plano, escrita nova continua contando como progresso", async () => {
+    const { clock, store, missoes } = setup();
+    const m = await missoes.criar("ana", "obedient", "Sem plano", { maxTentativas: 5 });
+    const d = await rodar(missoes, clock, m.id, tentativas(store, ["escrita:a", "escrita:b", "escrita:c"]), 3);
+    assert.equal(d.estrategia, "direta");
+  });
+});
+
 describe("evidência de progresso", () => {
   it("só efeitos novos da tentativa; hash estável e independente da ordem", () => {
     const e1 = evidenciaDeProgresso([{ efeito: "b", tentativa: 2 }, { efeito: "a", tentativa: 2 }], 2);

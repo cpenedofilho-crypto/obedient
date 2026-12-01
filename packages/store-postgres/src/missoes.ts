@@ -135,17 +135,18 @@ export class PgMissionStore implements MissionStore {
    * pelo 'inicio' que o fim aponta) e tarefa do plano marcada feita nela, menos o que já tinha
    * acontecido numa tentativa anterior. Leitura não conta. Sem efeito novo: null.
    */
-  async progressoDaTentativa(missionId: string, tentativa: number): Promise<string | null> {
+  async progressoDaTentativa(missionId: string, tentativa: number, opts: { soTarefas?: boolean } = {}): Promise<string | null> {
+    // Com plano aprovado (soTarefas), só tarefa concluída conta: a parte das escritas fica de fora.
     const { rows } = await this.tx.query<{ efeito: string; tentativa: number }>(
       `select distinct i.ferramenta || ':' || coalesce(i.hash_argumentos, i.chave) as efeito, f.tentativa
          from obedient.mission_steps f
          join obedient.mission_steps i on i.mission_id = f.mission_id and i.tentativa = f.fecha_tentativa and i.seq = f.fecha_seq
-        where f.mission_id = $1 and f.tentativa <= $2 and f.tipo in ('ferramenta', 'retomada') and f.status = 'succeeded'
+        where not $3 and f.mission_id = $1 and f.tentativa <= $2 and f.tipo in ('ferramenta', 'retomada') and f.status = 'succeeded'
           and i.tipo = 'inicio' and i.categoria <> 'READ'
        union
        select distinct 'tarefa:' || versao || ':' || chave, feita_tentativa
          from obedient.mission_tasks where mission_id = $1 and estado = 'feita' and feita_tentativa <= $2`,
-      [missionId, tentativa],
+      [missionId, tentativa, opts.soTarefas === true],
     );
     return evidenciaDeProgresso(rows.map((r) => ({ efeito: r.efeito, tentativa: Number(r.tentativa) })), tentativa);
   }

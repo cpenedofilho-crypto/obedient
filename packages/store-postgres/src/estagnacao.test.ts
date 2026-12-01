@@ -49,6 +49,14 @@ describe("antiestagnação no banco", () => {
     assert.ok(p4 && p4 !== p1);
   });
 
+  it("com plano aprovado (soTarefas), escrita não conta; tarefa feita conta", async () => {
+    const ana = usuario("ana");
+    const m = await missoes(ana, (x) => x.criar(ana, "obedient", "Com plano", { planejar: true }));
+    await chamada(ana, m.id, 1, "WRITE", H("f"));
+    assert.ok(await progresso(ana, m.id, 1), "sem a opção, a escrita conta");
+    assert.equal(await comoUsuario(banco.db, ana, (tx) => new PgMissionStore(tx).progressoDaTentativa(m.id, 1, { soTarefas: true })), null);
+  });
+
   it("RLS: outra pessoa não enxerga os efeitos da missão (progresso nulo, nada vaza)", async () => {
     const ana = usuario("ana");
     const bia = usuario("bia");

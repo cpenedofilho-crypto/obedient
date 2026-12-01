@@ -223,7 +223,7 @@ export interface MissionStore {
    * Evidência de progresso da tentativa (antiestagnação): o hash dos efeitos NOVOS que o registro mostra
    * nela (escrita concluída, tarefa feita), ou null. Leitura e efeito repetido não contam.
    */
-  progressoDaTentativa(missionId: string, tentativa: number): Promise<string | null>;
+  progressoDaTentativa(missionId: string, tentativa: number, opts?: { soTarefas?: boolean }): Promise<string | null>;
 }
 
 export class InMemoryMissionStore implements MissionStore {
@@ -282,8 +282,8 @@ export class InMemoryMissionStore implements MissionStore {
     l.push({ efeito, tentativa });
     this.efeitos.set(missionId, l);
   }
-  async progressoDaTentativa(missionId: string, tentativa: number) {
-    return evidenciaDeProgresso((this.efeitos.get(missionId) ?? []).filter((e) => e.tentativa <= tentativa), tentativa);
+  async progressoDaTentativa(missionId: string, tentativa: number, opts: { soTarefas?: boolean } = {}) {
+    return evidenciaDeProgresso((this.efeitos.get(missionId) ?? []).filter((e) => e.tentativa <= tentativa && (!opts.soTarefas || e.efeito.startsWith("tarefa:"))), tentativa);
   }
 }
 
@@ -593,7 +593,7 @@ export class Missoes {
         await this.registrar(m, "mission.waiting_approval", "approval_required", sobre);
         return m;
       case "aguardando_externo": {
-        const efeito = await this.store.progressoDaTentativa(m.id, m.tentativas);
+        const efeito = await this.store.progressoDaTentativa(m.id, m.tentativas, { soTarefas: this.temPlanoAprovado(m) });
         const situacao = typeof r.situacao === "string" && /^[0-9a-f]{64}$/.test(r.situacao) ? r.situacao : null;
         const mudou = efeito !== null || (situacao !== null && situacao !== m.esperaSituacao);
         const agoraMs = this.clock.now().getTime();
@@ -649,7 +649,7 @@ export class Missoes {
       case "falha_temporaria": {
         m.rodada = r.rodada ?? null;
         // Antiestagnação: a evidência vem do registro (store), não do resultado da tentativa.
-        const evidencia = await this.store.progressoDaTentativa(m.id, m.tentativas);
+        const evidencia = await this.store.progressoDaTentativa(m.id, m.tentativas, { soTarefas: this.temPlanoAprovado(m) });
         const atual: Estrategia = estrategiaConhecida(m.estrategia) ? m.estrategia : ESTRATEGIA_INICIAL;
         m.historicoEstrategia = [...(m.historicoEstrategia ?? []), { estrategia: atual, evidencia }].slice(-MAX_HISTORICO);
         const decisao = decidirEstrategia(m.historicoEstrategia, ESTRATEGIAS_AUTORIZADAS, FALHAS_POR_ESTRATEGIA);
@@ -687,6 +687,14 @@ export class Missoes {
         return m;
       }
     }
+  }
+
+  /**
+   * Com plano aprovado, progresso é tarefa do plano concluída: escrita que não fecha tarefa nenhuma não
+   * prova que a missão avançou rumo ao objetivo (Autonomous Loop Engine V1).
+   */
+  private temPlanoAprovado(m: Missao): boolean {
+    return Boolean(m.plano?.aprovadoEm);
   }
 
   /** A única porta de troca de estado: fora da tabela TRANSICOES, nada muda. */
