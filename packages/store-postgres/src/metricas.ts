@@ -11,6 +11,10 @@ import { migrations } from "./migrate.ts";
 export interface Metricas {
   missoesPorEstado: Record<string, number>;
   reservasVencidas: number;
+  /** Missões devidas, sem reserva, com a tentativa vencida há mais de 15 min (o agendador parou). */
+  devidasAtrasadas: number;
+  /** Missões paradas esperando a pessoa há mais de 24 h. */
+  esperandoPessoa24h: number;
   aprovacoesPendentes: number;
   passos24hPorTipo: Record<string, number>;
   gastoMesCentavos: number;
@@ -28,6 +32,8 @@ export async function lerMetricas(tx: Executor, agora: Date): Promise<Metricas> 
   return {
     missoesPorEstado: numeros(m.missoes_por_estado),
     reservasVencidas: Number(m.reservas_vencidas),
+    devidasAtrasadas: Number(m.devidas_atrasadas ?? 0),
+    esperandoPessoa24h: Number(m.esperando_pessoa_24h ?? 0),
     aprovacoesPendentes: Number(m.aprovacoes_pendentes),
     passos24hPorTipo: numeros(m.passos_24h_por_tipo),
     gastoMesCentavos: Number(m.gasto_mes_centavos),
