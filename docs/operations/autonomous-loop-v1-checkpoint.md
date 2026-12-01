@@ -49,6 +49,20 @@ por aqui. Só entra o que foi conferido: commit, teste rodado ou consulta feita.
    - não executa nada nem amplia poder;
    - configuração: `OBEDIENT_EVENTOS_EXTERNOS="<fonte>:<NOME_DA_VARIAVEL>:<pessoa>|<pessoa>"`. Sem ela, a rota não existe.
 
+## Travas contra parar em silêncio e andar sem avançar (pedido de 01/12, ordem 5, 4, 1, 2, 3)
+
+| # | Risco | O que foi feito | Teste |
+|---|---|---|---|
+| 5 | Agendador parado com o servidor vivo | Alerta `devidas_atrasadas`: missão devida, sem reserva, com a hora vencida há mais de 15 min (`0020`). O vigia já transforma o alerta em issue | `saude.test.ts` |
+| 4 | Missão parada esperando a pessoa sem ninguém saber | Alerta `esperando_pessoa_um_dia`: `blocked` ou `waiting_approval` sem mudar há mais de 24 h. Uma missão já acende (`0020`) | `saude.test.ts` |
+| 1 | Espera que dura dias sem nada mudar | A espera grava se algo mudou: efeito novo, ou hash diferente da situação devolvida pela ferramenta de status. Com 6 esperas seguidas sem mudança, ou 48 h, a missão para (`0021`) | `espera.test.ts` (5), `growth-os.test.ts` |
+| 2 | Escritas novas que não levam ao objetivo | Com plano aprovado, só tarefa concluída conta como progresso | `missions/estagnacao.test.ts`, `store-postgres/estagnacao.test.ts` |
+| 3 | Variar os argumentos escapa da trava de repetição | `sem_novidade`: mais de 6 leituras ou erros seguidos com resultado já visto encerram a tentativa como sem progresso. Escrita concluída zera a contagem | `rodada.test.ts` (4) |
+
+Observações:
+- A recomendação de que missão com várias tentativas ou com escrita **nasça com plano** é decisão de produto e não foi aplicada.
+- A cópia travada do OBEDIENT que o Growth OS usa (`vendor/`) não foi atualizada. Isso é outro PR, no outro repositório.
+
 ## Prova de conceito
 
 - **Ambiente:** PGlite no job `check` e Postgres 17 no job `postgres` da CI, com modelo roteirizado sintético.
@@ -104,13 +118,14 @@ Testes complementares:
 - `npm run typecheck`: ok.
 - `npm test` em 01/12, depois da `0019`: 779 testes, 778 passaram, 0 falharam, 1 foi pulado (só roda em Postgres real).
 - `npm test` em 01/12, com os eventos externos: 787 testes, 786 passaram, 0 falharam, 1 foi pulado.
+- `npm test` em 01/12, com as travas 5, 4, 1, 2 e 3: 801 testes, 800 passaram, 0 falharam, 1 foi pulado.
 - `npm run licenses`: ok.
 
 ## Pendências reais
 
 1. **Reação a eventos externos.** O evento já entra no barramento. Falta um consumidor que acorde uma missão existente da pessoa: hoje nenhum consome `integration.event.received`. Isso é decisão do dono: qual evento acorda qual missão.
 2. **Homologação.** O OBEDIENT roda no Railway (não na Vercel), e não há ambiente comprovadamente isolado (D25 pendente). A validação foi local, com banco descartável.
-3. **Migrations `0018` e `0019`:** aplicar só por ordem do dono (D23/D30), na ordem de sempre: migrar, depois publicar.
+3. **Migrations `0018` a `0021`:** aplicar só por ordem do dono (D23/D30), na ordem de sempre: migrar, depois publicar.
 4. **CI do HEAD final:** conferir no PR.
 
 ## Próxima ação executável

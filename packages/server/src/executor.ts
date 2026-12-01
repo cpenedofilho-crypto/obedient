@@ -470,6 +470,8 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       // Passos e tokens são o orçamento DESTA tentativa; a contagem de repetições continua valendo.
       salva.estado.passos = 0;
       salva.estado.tokens = { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
+      // "Nada novo" recomeça a contar a cada tentativa; os resultados já vistos continuam valendo.
+      salva.estado.semNovidade = 0;
     }
 
     const catalogo = new Map<string, ItemCatalogo>([[CONCLUIR, ferramentaConcluir], [ANALISAR_JOGO, ferramentaAnalisarJogo]]);

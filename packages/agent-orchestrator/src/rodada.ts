@@ -13,6 +13,9 @@
 //     qualquer outro motivo que não seja tool_use: falha "parada_inesperada";
 //   • ferramenta fora do catálogo conta como inválida; na 3ª, o run falha;
 //   • a mesma ferramenta com os mesmos argumentos mais de 2 vezes é laço: o run falha;
+//   • leituras e respostas de erro/recusa seguidas cujo resultado já apareceu no run (nada novo), além
+//     de maxSemNovidade: o run falha com "sem_novidade" (variar os argumentos não escapa da trava);
+//     escrita concluída zera a contagem;
 //   • ferramenta que pede aprovação: o run para em waiting_approval com TODOS os resultados da volta
 //     guardados; na retomada, a aprovada executa uma vez, a já executada reaproveita o resultado e a
 //     negada vira erro para o modelo — e todos voltam numa única mensagem;
@@ -74,6 +77,9 @@ export interface EstadoRodada {
   invalidas: number;
   passos: number;
   tokens: { in: number; out: number; cacheRead: number; cacheWrite: number };
+  /** Hashes dos resultados já vistos neste run e quantas chamadas seguidas não trouxeram nada novo. */
+  vistos?: string[];
+  semNovidade?: number;
 }
 
 /** Como está uma aprovação na hora da retomada. */
@@ -250,6 +256,23 @@ export async function executarRodada(o: OpcoesRodada): Promise<ResultadoRodada> 
         }
         const r = await o.chamarFerramenta(item, argumentos);
         await passo({ kind: "tool_call", status: r.status, decision: r.status === "approval_required" ? "aguardar_aprovacao" : "chamar_ferramenta", tool: item.chave, input: argumentos });
+        // Só leitura e resposta sem efeito (erro, recusa) podem ser "nada novo"; escrita concluída zera.
+        const leitura = (item as { categoria?: unknown }).categoria === "READ";
+        if (r.status === "succeeded" && !leitura) estado.semNovidade = 0;
+        else if (r.status !== "approval_required") {
+          const h = hashArgumentos({ status: r.status, motivo: r.motivo ?? null, resultado: (r.resultado ?? null) as unknown });
+          const vistos = (estado.vistos ??= []);
+          if (vistos.includes(h)) estado.semNovidade = (estado.semNovidade ?? 0) + 1;
+          else {
+            vistos.push(h);
+            if (vistos.length > 200) vistos.shift();
+            estado.semNovidade = 0;
+          }
+          if (estado.semNovidade > LIMITES_GLOBAIS.maxSemNovidade) {
+            await passo({ kind: "tool_rejected", status: "denied", decision: "sem_novidade", tool: item.chave, input: argumentos });
+            return fim("failed", { codigo: "sem_novidade", erro: `${estado.semNovidade} chamadas seguidas sem resultado novo` });
+          }
+        }
         if (r.status === "approval_required" && r.approvalId) aguardando.push({ toolUseId: u.id, nomeModelo: u.name, argumentos, approvalId: r.approvalId });
         else resultados.push(paraResultado(u.id, r, limparResultado));
       }
