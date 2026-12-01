@@ -7,8 +7,9 @@ por aqui. Só entra o que foi conferido: commit, teste rodado ou consulta feita.
 
 - **Base:** `main` em `e4a8311`. O PR estava 3 commits à frente, no HEAD `12104d1`, com a CI #239 verde.
 - **Status: PARCIAL.** A antiestagnação está ligada ao executor real, a prova de conceito roda com o
-  motor real e a entrada autenticada de eventos externos existe. Ainda faltam o teste de falha injetada
-  durante a persistência e a homologação isolada.
+  motor real, a entrada autenticada de eventos externos existe e a falha injetada durante a persistência
+  está coberta. Ainda faltam a reação a eventos externos, que depende de decisão do dono, e a homologação
+  isolada.
 - **Produção e `main` não foram alteradas.** As migrations `0018` e `0019` não foram aplicadas em lugar
   nenhum fora dos bancos descartáveis de teste.
 
@@ -96,7 +97,7 @@ Testes complementares:
 - **Replay:** comprovante assinado e "aprovar: uma vez só…".
 - **Revogação:** "aprovado, mas vencido, com grant revogado…".
 - **Parada de emergência:** "parada de emergência cancela…".
-- **Falha durante a persistência:** só coberta pela transação (reserva e conclusão em transações curtas e separadas). Não há teste de falha injetada no meio do commit: **pendente**.
+- **Falha durante a persistência:** `missions/persistencia.test.ts`. O banco cai ao gravar a conclusão. A missão segue reservada, sem gravação pela metade, e é retomada depois do prazo com a interrupção registrada. O efeito não é refeito. Escolha conservadora: o efeito da tentativa que se perdeu não conta como progresso da tentativa seguinte.
 
 ## Regressão
 
@@ -108,11 +109,10 @@ Testes complementares:
 ## Pendências reais
 
 1. **Reação a eventos externos.** O evento já entra no barramento. Falta um consumidor que acorde uma missão existente da pessoa: hoje nenhum consome `integration.event.received`. Isso é decisão do dono: qual evento acorda qual missão.
-2. **Teste de falha injetada durante a persistência** (complementar).
-3. **Homologação.** O OBEDIENT roda no Railway (não na Vercel), e não há ambiente comprovadamente isolado (D25 pendente). A validação foi local, com banco descartável.
-4. **Migrations `0018` e `0019`:** aplicar só por ordem do dono (D23/D30), na ordem de sempre: migrar, depois publicar.
-5. **CI do HEAD final:** conferir no PR.
+2. **Homologação.** O OBEDIENT roda no Railway (não na Vercel), e não há ambiente comprovadamente isolado (D25 pendente). A validação foi local, com banco descartável.
+3. **Migrations `0018` e `0019`:** aplicar só por ordem do dono (D23/D30), na ordem de sempre: migrar, depois publicar.
+4. **CI do HEAD final:** conferir no PR.
 
 ## Próxima ação executável
 
-Escrever o teste de falha injetada durante a persistência (pendência 2): um store que falha no `update` da conclusão. A missão deve continuar devida e a próxima tentativa não pode repetir efeito.
+Decisão do dono sobre a pendência 1 (qual evento externo acorda qual missão). Depois disso: o consumidor de `integration.event.received`, que só torna devida uma missão já existente da mesma pessoa e passa pelo Ethics Engine como qualquer tentativa.
