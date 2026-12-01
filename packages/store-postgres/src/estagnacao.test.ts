@@ -79,3 +79,20 @@ describe("antiestagnação no banco", () => {
     await assert.rejects(comoUsuario(banco.db, ana, (tx) => tx.query("update obedient.missions set historico_estrategia = '{}'::jsonb where id = $1", [m.id])), /check constraint/);
   });
 });
+
+describe("RLS nos catálogos (0019)", () => {
+  it("as duas tabelas têm RLS; o app lê o catálogo de transições e não escreve nele; a troca de estado segue funcionando", async () => {
+    const r = await banco.db.query<{ relname: string; relrowsecurity: boolean }>(
+      "select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'obedient' and c.relname in ('mission_transitions', 'schema_migrations') order by 1",
+    );
+    assert.deepEqual(r.rows.map((x) => [x.relname, x.relrowsecurity]), [["mission_transitions", true], ["schema_migrations", true]]);
+    const ana = usuario("ana");
+    const pares = await comoUsuario(banco.db, ana, (tx) => tx.query<{ n: number }>("select count(*)::int as n from obedient.mission_transitions"));
+    assert.ok(pares.rows[0]!.n > 10, "o app ainda lê o catálogo");
+    await assert.rejects(comoUsuario(banco.db, ana, (tx) => tx.query("insert into obedient.mission_transitions (de, para) values ('completed', 'running')")), /permission denied/);
+    await assert.rejects(comoUsuario(banco.db, ana, (tx) => tx.query("select 1 from obedient.schema_migrations")), /permission denied/);
+    const m = await missoes(ana, (x) => x.criar(ana, "obedient", "Troca de estado com RLS no catálogo"));
+    const r1 = await missoes(ana, (x) => x.reservar(m.id, "teste"));
+    assert.equal(r1.reservada, true, "created → running passou pelo gatilho que lê o catálogo");
+  });
+});
