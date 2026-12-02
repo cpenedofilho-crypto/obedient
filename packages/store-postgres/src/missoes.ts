@@ -7,7 +7,7 @@ import { type Clock, ObedientError, systemClock } from "@obedient/core";
 import type { EthicsEngine } from "@obedient/ethics-engine";
 import { VOCABULARIO_OBEDIENT } from "@obedient/event-bus";
 import { BarramentoPostgres } from "./barramento.ts";
-import { type Ambiente, type Criterio, type EstadoMissao, type Evidencia, type Missao, type MissionStore, Missoes, type PlanoDaMissao, type TipoDesfecho } from "@obedient/missions";
+import { type Ambiente, type Criterio, type EstadoMissao, type Evidencia, type Missao, type MissionStore, Missoes, type PlanoDaMissao, type Progresso, type TipoDesfecho, ESTRATEGIA_INICIAL, estrategiaConhecida, evidenciaDeProgresso } from "@obedient/missions";
 import type { Executor } from "./db.ts";
 
 interface LinhaMissao {
@@ -30,6 +30,11 @@ interface LinhaMissao {
   reservada_por: string | null;
   planejar: boolean;
   esperas: number;
+  estrategia: string | null;
+  historico_estrategia: unknown;
+  espera_desde: unknown;
+  espera_situacao: string | null;
+  esperas_sem_mudanca: number | null;
   mandato_ambientes: Ambiente[] | null;
   plano_versao: number;
   plano_hash: string | null;
@@ -47,6 +52,12 @@ interface LinhaMissao {
 const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 const data = (v: unknown) => (v === null || v === undefined ? null : new Date(v as string | Date));
 
+/** Só entradas no formato {estrategia, evidencia}; o resto é ignorado (o banco já limita o tamanho). */
+function lerHistorico(v: unknown): Progresso[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is Progresso => !!x && typeof x === "object" && typeof (x as Progresso).estrategia === "string" && ((x as Progresso).evidencia === null || typeof (x as Progresso).evidencia === "string"));
+}
+
 const paraMissao = (r: LinhaMissao): Missao => ({
   id: r.id,
   userId: r.user_id,
@@ -56,6 +67,11 @@ const paraMissao = (r: LinhaMissao): Missao => ({
   mandato: { ferramentas: Array.isArray(r.mandato_ferramentas) ? r.mandato_ferramentas : null, prazoFinalEm: data(r.prazo_final_em), ambientes: Array.isArray(r.mandato_ambientes) ? r.mandato_ambientes : null },
   planejar: r.planejar === true,
   esperas: Number(r.esperas ?? 0),
+  estrategia: estrategiaConhecida(r.estrategia) ? r.estrategia : ESTRATEGIA_INICIAL,
+  historicoEstrategia: lerHistorico(r.historico_estrategia),
+  esperaDesde: data(r.espera_desde),
+  esperaSituacao: r.espera_situacao ?? null,
+  esperasSemMudanca: Number(r.esperas_sem_mudanca ?? 0),
   planoVersao: Number(r.plano_versao ?? 0),
   // As tarefas entram depois (comPlano), numa consulta à parte.
   plano: r.plano_hash ? { versao: Number(r.plano_versao), hash: r.plano_hash, aprovadoEm: data(r.plano_aprovado_em), tarefas: [] } : null,
@@ -114,6 +130,26 @@ export class PgMissionStore implements MissionStore {
       for (const dep of new Set(t.dependeDe))
         await this.tx.query("insert into obedient.mission_task_deps (mission_id, user_id, versao, chave, depende_de) values ($1, $2, $3, $4, $5)", [m.id, m.userId, plano.versao, t.chave, dep]);
   }
+  /**
+   * Efeitos NOVOS da tentativa, vistos no banco: escrita concluída (ferramenta + hash dos argumentos,
+   * pelo 'inicio' que o fim aponta) e tarefa do plano marcada feita nela, menos o que já tinha
+   * acontecido numa tentativa anterior. Leitura não conta. Sem efeito novo: null.
+   */
+  async progressoDaTentativa(missionId: string, tentativa: number, opts: { soTarefas?: boolean } = {}): Promise<string | null> {
+    // Com plano aprovado (soTarefas), só tarefa concluída conta: a parte das escritas fica de fora.
+    const { rows } = await this.tx.query<{ efeito: string; tentativa: number }>(
+      `select distinct i.ferramenta || ':' || coalesce(i.hash_argumentos, i.chave) as efeito, f.tentativa
+         from obedient.mission_steps f
+         join obedient.mission_steps i on i.mission_id = f.mission_id and i.tentativa = f.fecha_tentativa and i.seq = f.fecha_seq
+        where not $3 and f.mission_id = $1 and f.tentativa <= $2 and f.tipo in ('ferramenta', 'retomada') and f.status = 'succeeded'
+          and i.tipo = 'inicio' and i.categoria <> 'READ'
+       union
+       select distinct 'tarefa:' || versao || ':' || chave, feita_tentativa
+         from obedient.mission_tasks where mission_id = $1 and estado = 'feita' and feita_tentativa <= $2`,
+      [missionId, tentativa, opts.soTarefas === true],
+    );
+    return evidenciaDeProgresso(rows.map((r) => ({ efeito: r.efeito, tentativa: Number(r.tentativa) })), tentativa);
+  }
   async tarefasFeitas(missionId: string, versao: number): Promise<string[]> {
     const { rows } = await this.tx.query<{ chave: string }>("select chave from obedient.mission_tasks where mission_id = $1 and versao = $2 and estado = 'feita' order by ordem", [missionId, versao]);
     return rows.map((r) => r.chave);
@@ -131,11 +167,13 @@ export class PgMissionStore implements MissionStore {
       `update obedient.missions set estado = $3, impedimento = $4, desfecho_tipo = $5, desfecho_explicacao = $6, tentativas = $7,
          proxima_tentativa_em = $8, custo_centavos = $9, teto_custo_centavos = $10, proposta_id = $11, atualizada_em = $12, versao = $13,
          rodada = $14::jsonb, reservada_ate = $15, cerca = $16, reservada_por = $17,
-         plano_versao = $18, plano_hash = $19, plano_aprovado_em = $20, esperas = $21
+         plano_versao = $18, plano_hash = $19, plano_aprovado_em = $20, esperas = $21,
+         estrategia = $22, historico_estrategia = $23::jsonb, espera_desde = $24, espera_situacao = $25, esperas_sem_mudanca = $26
        where id = $1 and versao = $2 returning id`,
       [m.id, versaoLida, m.estado, m.impedimento, m.desfecho?.tipo ?? null, m.desfecho?.explicacao ?? null, m.tentativas,
         m.proximaTentativaEm, m.custoCentavos, m.tetoCustoCentavos, m.propostaId, m.atualizadaEm, m.versao, json(m.rodada), m.reservadaAte, m.cerca, m.reservadaPor,
-        m.planoVersao, m.plano?.hash ?? null, m.plano?.aprovadoEm ?? null, m.esperas ?? 0],
+        m.planoVersao, m.plano?.hash ?? null, m.plano?.aprovadoEm ?? null, m.esperas ?? 0,
+        m.estrategia ?? "direta", JSON.stringify(m.historicoEstrategia ?? []), m.esperaDesde ?? null, m.esperaSituacao ?? null, m.esperasSemMudanca ?? 0],
     );
     return rows.length > 0;
   }

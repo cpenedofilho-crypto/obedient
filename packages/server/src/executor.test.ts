@@ -341,6 +341,43 @@ describe("executor das missões", () => {
     assert.equal(m.id, fim!.id);
   });
 
+  it("antiestagnação: duas tentativas sem efeito trocam a abordagem; a terceira começa conversa nova com a instrução nova e as MESMAS ferramentas", async () => {
+    const c = montar();
+    const u = usuario();
+    await c.conectar(u, "google_agenda");
+    c.google.responderApi = () => ({ json: { items: [] } });
+    await c.missoes(u, (ms) => ms.criar(u, "obedient", "Ver a agenda"));
+    const fora = () => {
+      throw new ErroModelo("indisponivel", "o provedor do modelo está indisponível (529)", true);
+    };
+    const r = roteiro(
+      0,
+      // 1ª tentativa: só uma leitura (não é progresso) e cai.
+      usar("t1", "google_agenda__listar_eventos", { de: "2026-11-04T00:00:00Z", ate: "2026-11-05T00:00:00Z" }),
+      fora,
+      // 2ª tentativa: a mesma leitura de novo, e cai.
+      usar("t2", "google_agenda__listar_eventos", { de: "2026-11-04T00:00:00Z", ate: "2026-11-05T00:00:00Z" }),
+      fora,
+      // 3ª tentativa: abordagem nova.
+      concluir("nao_sei", "Não achei nada na agenda."),
+      encerrar,
+    );
+    let [m] = await c.processar(u, r);
+    assert.deepEqual([m!.estado, m!.estrategia], ["retrying", "direta"]);
+    c.clock.advance(30_000);
+    [m] = await c.processar(u, r);
+    assert.deepEqual([m!.estado, m!.estrategia], ["retrying", "diagnosticar"]);
+    assert.deepEqual(m!.historicoEstrategia, [{ estrategia: "direta", evidencia: null }, { estrategia: "direta", evidencia: null }], "leitura repetida não é progresso");
+    c.clock.advance(60_000);
+    [m] = await c.processar(u, r);
+    assert.deepEqual([m!.estado, m!.desfecho?.tipo], ["completed", "nao_sei"]);
+    const terceira = r.pedidos[4]!;
+    assert.match(terceira.system, /Abordagem desta tentativa: as anteriores não produziram nenhum efeito novo confirmado/);
+    assert.doesNotMatch(r.pedidos[0]!.system, /Abordagem desta tentativa/);
+    assert.equal(terceira.messages.length, 1, "conversa nova: a que não andou não é herdada");
+    assert.deepEqual(terceira.tools.map((t) => t.name).sort(), r.pedidos[0]!.tools.map((t) => t.name).sort(), "a estratégia não muda as ferramentas");
+  });
+
   it("o agendador acha quem tem missão devida e processa com o executor", async () => {
     const c = montar();
     const u = usuario();

@@ -72,6 +72,8 @@ export function textoPrometheus(m: Metricas): string {
   };
   medidor("obedient_missoes", "Missões por estado.", Object.entries(m.missoesPorEstado).sort().map(([e, n]) => [{ estado: e }, n]));
   medidor("obedient_reservas_vencidas", "Missões com reserva vencida (processo que pode ter caído).", [[null, m.reservasVencidas]]);
+  medidor("obedient_missoes_devidas_atrasadas", "Missões devidas sem reserva, com a tentativa vencida há mais de 15 min (o agendador parou).", [[null, m.devidasAtrasadas]]);
+  medidor("obedient_missoes_esperando_pessoa_24h", "Missões paradas esperando a pessoa há mais de 24 h.", [[null, m.esperandoPessoa24h]]);
   medidor("obedient_aprovacoes_pendentes", "Pedidos de aprovação esperando a pessoa.", [[null, m.aprovacoesPendentes]]);
   medidor("obedient_passos_24h", "Passos gravados nas últimas 24 h, por tipo (recusada = negação; incerto = retomada).", Object.entries(m.passos24hPorTipo).sort().map(([t, n]) => [{ tipo: t }, n]));
   medidor("obedient_gasto_mes_centavos", "Gasto das missões no mês corrente (Brasil), em centavos.", [[null, m.gastoMesCentavos]]);
@@ -80,6 +82,8 @@ export function textoPrometheus(m: Metricas): string {
   medidor("obedient_alerta", "Alertas (1 = aceso).", [
     [{ tipo: "parada_geral" }, m.paradaGeral ? 1 : 0],
     [{ tipo: "reserva_vencida" }, m.reservasVencidas > 0 ? 1 : 0],
+    [{ tipo: "devidas_atrasadas" }, m.devidasAtrasadas > 0 ? 1 : 0],
+    [{ tipo: "esperando_pessoa_um_dia" }, m.esperandoPessoa24h > 0 ? 1 : 0],
     [{ tipo: "bloqueadas_acumuladas" }, bloqueadas >= ALERTA_BLOQUEADAS ? 1 : 0],
     [{ tipo: "teto_do_mes" }, m.pessoasNoTetoMes > 0 ? 1 : 0],
   ]);

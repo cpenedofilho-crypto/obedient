@@ -96,14 +96,39 @@ describe("saúde, prontidão e métricas (D20, M5)", () => {
   });
 
   it("alertas: medidores 0/1 com limiares fixos; rótulos só de listas fechadas", () => {
-    const t = textoPrometheus({ missoesPorEstado: { blocked: 10, 'x"}\nmal': 1 }, reservasVencidas: 1, aprovacoesPendentes: 0, passos24hPorTipo: {}, gastoMesCentavos: 0, pessoasNoTetoMes: 0, paradaGeral: true });
+    const t = textoPrometheus({ missoesPorEstado: { blocked: 10, 'x"}\nmal': 1 }, reservasVencidas: 1, devidasAtrasadas: 2, esperandoPessoa24h: 0, aprovacoesPendentes: 0, passos24hPorTipo: {}, gastoMesCentavos: 0, pessoasNoTetoMes: 0, paradaGeral: true });
     assert.match(t, /^obedient_alerta\{tipo="parada_geral"\} 1$/m);
+    assert.match(t, /^obedient_alerta\{tipo="devidas_atrasadas"\} 1$/m);
+    assert.match(t, /^obedient_alerta\{tipo="esperando_pessoa_um_dia"\} 0$/m);
+    assert.match(t, /^obedient_missoes_devidas_atrasadas 2$/m);
     assert.match(t, /^obedient_alerta\{tipo="reserva_vencida"\} 1$/m);
     assert.match(t, /^obedient_alerta\{tipo="bloqueadas_acumuladas"\} 1$/m);
     assert.match(t, /^obedient_alerta\{tipo="teto_do_mes"\} 0$/m);
     assert.ok(!t.includes('"}\nmal'), "rótulo não injeta linha");
     assert.equal(tokenConfere("Bearer  abc ", "abc"), true);
     assert.equal(tokenConfere("Bearer abc", "   "), false, "token vazio nunca confere");
+  });
+
+  it("missão parada em silêncio: devida sem ninguém pegar há 15 min, e esperando a pessoa há 24 h, acendem alerta", async () => {
+    const ler = () => comoOperador(banco.db, (tx) => lerMetricas(tx, clock.now()));
+    // As missões dos outros testes já passam dos dois limites daqui a dois dias: a base fica estável.
+    clock.advance(2 * 24 * 3_600_000);
+    const antes = await ler();
+    const u = "silencio-1";
+    const devida = await missoes(u, (ms) => ms.criar(u, "obedient", "Ninguém pega esta"));
+    const parada = await missoes(u, (ms) => ms.criar(u, "obedient", "Esta para esperando a pessoa"));
+    const r = await missoes(u, (ms) => ms.reservar(parada.id, "teste"));
+    if (r.reservada) await missoes(u, (ms) => ms.concluir(r.missao, { tipo: "impedida", motivo: "precisa de você", custoCentavos: 0 }));
+    clock.advance(14 * 60_000);
+    assert.equal((await ler()).devidasAtrasadas, antes.devidasAtrasadas, "com 14 min ainda não acende");
+    clock.advance(2 * 60_000);
+    const m1 = await ler();
+    assert.equal(m1.devidasAtrasadas, antes.devidasAtrasadas + 1);
+    assert.equal(m1.esperandoPessoa24h, antes.esperandoPessoa24h, "parada há 16 min ainda não acende");
+    clock.advance(24 * 3_600_000);
+    assert.equal((await ler()).esperandoPessoa24h, antes.esperandoPessoa24h + 1);
+    assert.match(textoPrometheus(await ler()), /^obedient_alerta\{tipo="esperando_pessoa_um_dia"\} 1$/m);
+    assert.ok(devida.id);
   });
 
   it("o servidor HTTP leva /health, /ready e /metrics à API (não é arquivo do app)", async () => {

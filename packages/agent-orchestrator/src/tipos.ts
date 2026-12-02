@@ -116,6 +116,12 @@ export const LIMITES_GLOBAIS = {
   maxFerramentasInvalidas: 3,
   /** Chamadas idênticas (mesma ferramenta, mesmos argumentos) num run. */
   maxRepeticoes: 2,
+  /**
+   * Chamadas seguidas cujo resultado já apareceu neste run (nada novo: página vazia, a mesma lista com
+   * outro filtro, o mesmo erro). Na seguinte, o run encerra como "sem_novidade", sem gastar o resto dos
+   * passos; a missão trata como tentativa sem progresso (Autonomous Loop Engine V1).
+   */
+  maxSemNovidade: 6,
 } as const;
 
 // ---- roteamento de modelo (puro; do modelo-anthropic.ts do Growth OS) --------------------------

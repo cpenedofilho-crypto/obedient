@@ -496,6 +496,11 @@ describe("Growth OS: pedir código (M6), com aprovação, espera e evidência do
     await aprovar(c, u, esperando!.propostaId!);
     const [dormindo] = await c.processar(u, r);
     assert.deepEqual([dormindo!.estado, dormindo!.esperas, dormindo!.tentativas], ["retrying", 1, 0], "a espera não gastou a tentativa");
+    // A situação lida no Growth OS chega à missão como hash (do resultado da ferramenta, não do modelo) e
+    // fica gravada no banco; o pedido de código desta tentativa é efeito novo, então a espera não conta.
+    assert.match(dormindo!.esperaSituacao ?? "", /^[0-9a-f]{64}$/);
+    assert.equal(dormindo!.esperasSemMudanca, 0);
+    assert.ok(dormindo!.esperaDesde);
     assert.equal(dormindo!.proximaTentativaEm!.getTime(), T0.getTime() + 60 * 60_000);
     const abrir = c.g.recebidos.find((x) => (x.params as { message: { parts: { data: { skill: string } }[] } }).message.parts[0]!.data.skill === "abrir_tarefa_codigo")!;
     const msg = (abrir.params as { message: { messageId: string; parts: unknown[] } }).message;

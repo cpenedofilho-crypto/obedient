@@ -57,8 +57,14 @@ export function agendarMissoes(o: {
     if (o.eventos) {
       try {
         for (const u of await pessoasComEntregaDevida(o.db, o.clock.now(), PESSOAS_POR_VOLTA)) {
-          const r = await despacharEventos(o.db, u, o.eventos, { vocab: VOCABULARIO_OBEDIENT, clock: o.clock });
-          log({ evento: "agendador.eventos", reivindicadas: r.reivindicadas, processadas: r.processadas, falhas: r.falhas, mortas: r.mortas, travas_perdidas: r.travasPerdidas });
+          // Uma entrega problemática não impede os outros usuários de receber seus eventos.
+          // Não registrar identificador da pessoa nem conteúdo de eventos no log.
+          try {
+            const r = await despacharEventos(o.db, u, o.eventos, { vocab: VOCABULARIO_OBEDIENT, clock: o.clock });
+            log({ evento: "agendador.eventos", reivindicadas: r.reivindicadas, processadas: r.processadas, falhas: r.falhas, mortas: r.mortas, travas_perdidas: r.travasPerdidas });
+          } catch (e) {
+            log({ evento: "agendador.entrega_falhou", erro: e instanceof Error ? e.message : String(e) });
+          }
         }
       } catch (e) {
         log({ evento: "agendador.eventos_falharam", erro: e instanceof Error ? e.message : String(e) });

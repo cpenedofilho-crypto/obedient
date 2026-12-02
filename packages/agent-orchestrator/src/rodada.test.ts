@@ -20,6 +20,7 @@ import {
   type PedidoModelo,
   type RespostaModelo,
   type ResultadoChamada,
+  LIMITES_GLOBAIS,
 } from "./index.ts";
 
 type Volta = { stop: string; content?: BlocoModelo[]; tokens?: number } | Error;
@@ -107,6 +108,39 @@ describe("ferramentas", () => {
     const { modelo } = roteiro([{ stop: "tool_use", content: [usa("a", "x"), usa("b", "y"), usa("c", "z")] }]);
     const r = await executarRodada(base(modelo));
     assert.equal(r.codigo, "ferramentas_invalidas");
+  });
+
+  describe("nada novo (sem_novidade, Autonomous Loop Engine V1)", () => {
+    const leitura = (name: string): ItemCatalogo => ({ ...item(name), categoria: "READ" } as ItemCatalogo);
+    const cat = new Map([["pagina", leitura("pagina")], ["gravar", item("gravar")]]);
+    const voltas = (n: number, nome: string) => Array.from({ length: n }, (_, i) => ({ stop: "tool_use", content: [usa(`u${i}`, nome, { pagina: i })] }));
+
+    it("leituras com argumentos diferentes e o mesmo resultado: na 8ª (7 sem novidade após a 1ª) o run para", async () => {
+      const { modelo } = roteiro(voltas(20, "pagina"));
+      let chamadas = 0;
+      const r = await executarRodada(base(modelo, { catalogo: cat, limites: { maxPassos: 40, maxTokensTotal: 100_000, prazoMs: 60_000 }, chamarFerramenta: async () => (chamadas++, ok({ itens: [] })) }));
+      assert.equal(r.codigo, "sem_novidade");
+      assert.equal(chamadas, 1 + LIMITES_GLOBAIS.maxSemNovidade + 1);
+    });
+
+    it("leitura que traz resultado novo zera a contagem", async () => {
+      const { modelo } = roteiro([...voltas(12, "pagina"), { stop: "end_turn", content: [texto("ok")] }]);
+      let i = 0;
+      const r = await executarRodada(base(modelo, { catalogo: cat, limites: { maxPassos: 40, maxTokensTotal: 100_000, prazoMs: 60_000 }, chamarFerramenta: async () => ok({ itens: [i++] }) }));
+      assert.equal(r.status, "completed");
+    });
+
+    it("escrita concluída com a mesma resposta ({ok:true}) não conta como nada novo", async () => {
+      const { modelo } = roteiro([...voltas(12, "gravar"), { stop: "end_turn", content: [texto("ok")] }]);
+      const r = await executarRodada(base(modelo, { catalogo: cat, limites: { maxPassos: 40, maxTokensTotal: 100_000, prazoMs: 60_000 }, chamarFerramenta: async () => ok({ ok: true }) }));
+      assert.equal(r.status, "completed");
+    });
+
+    it("o mesmo erro repetido com argumentos diferentes também para", async () => {
+      const { modelo } = roteiro(voltas(20, "gravar"));
+      const r = await executarRodada(base(modelo, { catalogo: cat, limites: { maxPassos: 40, maxTokensTotal: 100_000, prazoMs: 60_000 }, chamarFerramenta: async () => ({ status: "tool_error", motivo: "sem permissão para esta pasta", approvalId: null, resultado: null }) }));
+      assert.equal(r.codigo, "sem_novidade");
+    });
   });
 
   it("a mesma ferramenta com os mesmos argumentos pela 3ª vez é laço", async () => {

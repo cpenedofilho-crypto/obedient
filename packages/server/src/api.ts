@@ -24,6 +24,7 @@ import { aplicarAcao, lerAcao } from "./acoes.ts";
 import { montarPainel } from "./painel.ts";
 import { type ConfigPasskey, Passkeys } from "./passkeys.ts";
 import { rotaDeSaude } from "./saude.ts";
+import { type FonteExterna, ROTA_EVENTOS_EXTERNOS, receberEventoExterno } from "./eventos-externos.ts";
 import { ACOES_QUE_GASTAM, ACOES_SEM_LIMITE, LIMITES_PADRAO, LimiteDeTaxa, type Limites } from "./limite.ts";
 
 export const COOKIE = "__Host-obedient";
@@ -54,6 +55,8 @@ export interface ConfigApi extends ConfigPasskey {
   tokenMetricas?: string;
   /** Versão do código mostrada no /health (saude.ts, versaoDoAmbiente). */
   versao?: string | null;
+  /** Fontes de eventos externos (eventos-externos.ts). Ausente ou vazio: a rota não existe. */
+  eventosExternos?: readonly FonteExterna[];
 }
 
 export const COOKIE_OAUTH = "__Host-obedient-oauth";
@@ -120,6 +123,13 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     // Saúde, prontidão e métricas (M5): sem sessão; as métricas têm token próprio.
     const saude = await rotaDeSaude(db, { ...(cfg.tokenMetricas ? { tokenMetricas: cfg.tokenMetricas } : {}), versao: cfg.versao ?? null }, clock, p.method, caminho ?? "", p.headers.authorization);
     if (saude) return saude;
+    // Eventos de sistemas externos: autenticados pela assinatura da fonte, não pela sessão nem pela origem.
+    if (p.method === "POST" && (caminho ?? "").startsWith(ROTA_EVENTOS_EXTERNOS) && cfg.eventosExternos?.length) {
+      const l = limite.tentar("eventos_externos", limites.entrada);
+      if (!l.ok) return devagar(l.tentarEmS);
+      const r = await receberEventoExterno(db, cfg.eventosExternos, clock, { fonte: (caminho ?? "").slice(ROTA_EVENTOS_EXTERNOS.length), headers: p.headers, body: p.body }, (e) => console.log(JSON.stringify(e)));
+      return json(r.status, r.dados);
+    }
     if (p.method === "POST" && !origemOk(p)) return erro(403, "origem", "pedido fora do app");
     if (p.method === "POST" && ROTAS_DE_ENTRADA.has(caminho ?? "")) {
       const l = limite.tentar("entrada", limites.entrada);

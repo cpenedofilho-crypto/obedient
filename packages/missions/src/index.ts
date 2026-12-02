@@ -33,10 +33,12 @@ import { type PlanoDaMissao, type TarefaDoPlano, hashDoPlano, lerTarefas } from 
 import { type Criterio, type Evidencia, problemasDosCriterios, textoNaoVerificada, verificar } from "./verificacao.ts";
 
 import { type Mandato, TETO_MENSAL_CENTAVOS, inicioDoMes, lerMandato, problemasDoMandato } from "./mandato.ts";
+import { ESTRATEGIAS_AUTORIZADAS, ESTRATEGIA_INICIAL, type Estrategia, FALHAS_POR_ESTRATEGIA, MAX_HISTORICO, type Progresso, decidirEstrategia, estrategiaConhecida, evidenciaDeProgresso } from "./anti-estagnacao.ts";
 
 export * from "./verificacao.ts";
 export * from "./mandato.ts";
 export * from "./plano.ts";
+export * from "./anti-estagnacao.ts";
 
 /**
  * Estados da missão (decisão D20, marco M2). `planning` e `verifying` já estão na tabela, mas só entram
@@ -99,6 +101,14 @@ export const PRAZO_RESERVA_MS = 15 * 60_000;
 export const ESPERA_MINIMA_MS = 5 * 60_000;
 export const ESPERA_MAXIMA_MS = 6 * 3_600_000;
 export const MAX_ESPERAS = 30;
+/**
+ * Espera que não muda nada (Autonomous Loop Engine V1): a espera continua não gastando tentativa, mas
+ * conta como sem progresso quando nem a situação lida no outro sistema nem o registro mudaram. Com
+ * MAX_ESPERAS_SEM_MUDANCA seguidas, ou ESPERA_SEM_MUDANCA_MAXIMA_MS desde a última mudança, a missão
+ * para e chama a pessoa, em vez de dormir e acordar por dias.
+ */
+export const MAX_ESPERAS_SEM_MUDANCA = 6;
+export const ESPERA_SEM_MUDANCA_MAXIMA_MS = 48 * 3_600_000;
 /** Dono da reserva quando quem reserva não se identifica (testes, uso em memória). */
 export const DONO_PADRAO = "processo";
 
@@ -121,6 +131,19 @@ export interface Missao {
   plano: PlanoDaMissao | null;
   /** Quantas vezes a missão já esperou um sistema externo (M6). */
   esperas: number;
+  /** Desde quando a missão espera sem nenhuma mudança (null: não está esperando, ou acabou de mudar). */
+  esperaDesde: Date | null;
+  /** Hash da última situação lida no outro sistema (vem do resultado da ferramenta, nunca do modelo). */
+  esperaSituacao: string | null;
+  /** Esperas seguidas em que nem a situação lida nem o registro mudaram. */
+  esperasSemMudanca: number;
+  /**
+   * Antiestagnação: a abordagem das próximas tentativas (lista fechada, ESTRATEGIAS_AUTORIZADAS) e uma
+   * entrada por falha passageira, com a evidência de progresso que o REGISTRO mostrou (nunca o modelo).
+   * Trocar de estratégia não amplia ferramenta, grant, mandato, teto nem tentativas.
+   */
+  estrategia: Estrategia;
+  historicoEstrategia: Progresso[];
   estado: EstadoMissao;
   /** Por que parou e o que a pessoa pode fazer (só quando blocked). */
   impedimento: string | null;
@@ -170,7 +193,9 @@ export type ResultadoTentativa = { custoCentavos: number } & (
   // O planejador (M5) entregou as tarefas; a missão espera a pessoa aprovar o plano.
   | { tipo: "plano"; tarefas: TarefaDoPlano[] }
   // Outro sistema está trabalhando (M6): a missão volta em `ate` e continua a conversa, sem gastar tentativa.
-  | { tipo: "aguardando_externo"; ate: Date; motivo: string; rodada?: unknown }
+  // `situacao`: hash da situação que a ferramenta de status do outro sistema devolveu nesta tentativa
+  // (o executor calcula do resultado governado; ausente = não leu, e conta como sem mudança).
+  | { tipo: "aguardando_externo"; ate: Date; motivo: string; rodada?: unknown; situacao?: string }
 );
 
 export type Executor = (m: Missao) => Promise<ResultadoTentativa>;
@@ -194,6 +219,11 @@ export interface MissionStore {
   tarefasFeitas(missionId: string, versao: number): Promise<string[]>;
   /** Marca a tarefa feita; false se já estava feita. */
   marcarTarefaFeita(m: Missao, versao: number, chave: string, em: Date): Promise<boolean>;
+  /**
+   * Evidência de progresso da tentativa (antiestagnação): o hash dos efeitos NOVOS que o registro mostra
+   * nela (escrita concluída, tarefa feita), ou null. Leitura e efeito repetido não contam.
+   */
+  progressoDaTentativa(missionId: string, tentativa: number, opts?: { soTarefas?: boolean }): Promise<string | null>;
 }
 
 export class InMemoryMissionStore implements MissionStore {
@@ -242,7 +272,18 @@ export class InMemoryMissionStore implements MissionStore {
     if (f.has(chave)) return false;
     f.add(chave);
     this.feitas.set(`${m.id}:${versao}`, f);
+    this.registrarEfeito(m.id, `tarefa:${versao}:${chave}`, m.tentativas);
     return true;
+  }
+  private readonly efeitos = new Map<string, { efeito: string; tentativa: number }[]>();
+  /** Efeito verificado de uma tentativa (em memória; no Postgres vem de mission_steps e mission_tasks). */
+  registrarEfeito(missionId: string, efeito: string, tentativa: number) {
+    const l = this.efeitos.get(missionId) ?? [];
+    l.push({ efeito, tentativa });
+    this.efeitos.set(missionId, l);
+  }
+  async progressoDaTentativa(missionId: string, tentativa: number, opts: { soTarefas?: boolean } = {}) {
+    return evidenciaDeProgresso((this.efeitos.get(missionId) ?? []).filter((e) => e.tentativa <= tentativa && (!opts.soTarefas || e.efeito.startsWith("tarefa:"))), tentativa);
   }
 }
 
@@ -301,6 +342,11 @@ export class Missoes {
       reservadaAte: null,
       cerca: 0,
       reservadaPor: null,
+      estrategia: ESTRATEGIA_INICIAL,
+      historicoEstrategia: [],
+      esperaDesde: null,
+      esperaSituacao: null,
+      esperasSemMudanca: 0,
       custoCentavos: 0,
       tetoCustoCentavos: teto,
       propostaId: null,
@@ -463,6 +509,12 @@ export class Missoes {
     if (m.estado !== "planning" && r.tipo === "plano") r = { tipo: "falha_temporaria", erro: "plano fora da hora de planejar", custoCentavos: r.custoCentavos };
     if (m.estado === "planning" && r.tipo === "aguardando_externo") r = { tipo: "falha_temporaria", erro: "o planejador não espera sistema externo", custoCentavos: r.custoCentavos };
 
+    // Qualquer desfecho que não seja esperar encerra o trecho de espera.
+    if (r.tipo !== "aguardando_externo") {
+      m.esperaDesde = null;
+      m.esperasSemMudanca = 0;
+    }
+
     switch (r.tipo) {
       case "plano": {
         const lido = lerTarefas(r.tarefas);
@@ -541,6 +593,28 @@ export class Missoes {
         await this.registrar(m, "mission.waiting_approval", "approval_required", sobre);
         return m;
       case "aguardando_externo": {
+        const efeito = await this.store.progressoDaTentativa(m.id, m.tentativas, { soTarefas: this.temPlanoAprovado(m) });
+        const situacao = typeof r.situacao === "string" && /^[0-9a-f]{64}$/.test(r.situacao) ? r.situacao : null;
+        const mudou = efeito !== null || (situacao !== null && situacao !== m.esperaSituacao);
+        const agoraMs = this.clock.now().getTime();
+        if (mudou) {
+          m.esperasSemMudanca = 0;
+          m.esperaDesde = this.clock.now();
+        } else {
+          m.esperasSemMudanca = (m.esperasSemMudanca ?? 0) + 1;
+          m.esperaDesde = m.esperaDesde ?? this.clock.now();
+        }
+        if (situacao) m.esperaSituacao = situacao;
+        const parado = agoraMs - m.esperaDesde.getTime();
+        if (m.esperasSemMudanca >= MAX_ESPERAS_SEM_MUDANCA || parado >= ESPERA_SEM_MUDANCA_MAXIMA_MS) {
+          this.mudar(m, "blocked");
+          const horas = Math.floor(parado / 3_600_000);
+          m.impedimento = `Esperou o outro sistema ${m.esperasSemMudanca} vez(es) seguidas${horas ? ` (${horas} h)` : ""} sem nenhuma mudança lá nem aqui. Confira o que travou do outro lado; depois mande tentar de novo ou cancele.`;
+          m.rodada = null;
+          if (!(await this.salvar(m))) return this.descartada(reservada, r.tipo);
+          await this.registrar(m, "mission.blocked", "info", [...sobre, "espera sem mudança"]);
+          return m;
+        }
         if (m.esperas >= MAX_ESPERAS) {
           this.mudar(m, "blocked");
           m.impedimento = `Esperou o outro sistema ${m.esperas} vezes e ele ainda não terminou. Confira lá; depois mande tentar de novo ou cancele.`;
@@ -574,9 +648,16 @@ export class Missoes {
       }
       case "falha_temporaria": {
         m.rodada = r.rodada ?? null;
+        // Antiestagnação: a evidência vem do registro (store), não do resultado da tentativa.
+        const evidencia = await this.store.progressoDaTentativa(m.id, m.tentativas, { soTarefas: this.temPlanoAprovado(m) });
+        const atual: Estrategia = estrategiaConhecida(m.estrategia) ? m.estrategia : ESTRATEGIA_INICIAL;
+        m.historicoEstrategia = [...(m.historicoEstrategia ?? []), { estrategia: atual, evidencia }].slice(-MAX_HISTORICO);
+        const decisao = decidirEstrategia(m.historicoEstrategia, ESTRATEGIAS_AUTORIZADAS, FALHAS_POR_ESTRATEGIA);
         if (m.tentativas >= m.maxTentativas) {
           this.mudar(m, "blocked");
-          m.impedimento = `Tentou ${m.tentativas} vez(es) e não conseguiu. Último erro: ${curto(String(r.erro), 200)}. Diga se quer tentar de novo ou cancelar.`;
+          const semEfeito = m.historicoEstrategia.every((p) => p.evidencia === null);
+          const abordagens = new Set(m.historicoEstrategia.map((p) => p.estrategia)).size;
+          m.impedimento = `Tentou ${m.tentativas} vez(es) e não conseguiu. Último erro: ${curto(String(r.erro), 200)}.${semEfeito ? ` Nenhuma tentativa produziu efeito novo confirmado (${abordagens} abordagem(ns)).` : ""} Diga se quer tentar de novo ou cancelar.`;
         } else if (m.custoCentavos >= m.tetoCustoCentavos) {
           this.mudar(m, "blocked");
           m.impedimento = this.textoTeto(m);
@@ -584,18 +665,36 @@ export class Missoes {
           // O teto do mês (D21) acabou nesta tentativa: aumentar o teto da missão não ajudaria.
           this.mudar(m, "blocked");
           m.impedimento = this.textoTetoMensal();
+        } else if (decisao.tipo === "bloquear") {
+          // Alternativas esgotadas: parar com o motivo, em vez de gastar o resto das tentativas repetindo.
+          this.mudar(m, "blocked");
+          m.impedimento = `Tentou ${m.tentativas} vez(es), em ${ESTRATEGIAS_AUTORIZADAS.length} abordagens, sem nenhum efeito novo confirmado. Último erro: ${curto(String(r.erro), 200)}. Diga se quer tentar de novo ou cancelar.`;
         } else {
           this.mudar(m, "retrying");
           m.proximaTentativaEm = new Date(this.clock.now().getTime() + intervaloDepois(m.tentativas));
+          if (decisao.tipo === "alternar" && estrategiaConhecida(decisao.estrategia) && decisao.estrategia !== atual) {
+            m.estrategia = decisao.estrategia;
+            // Abordagem nova começa conversa nova; o que já foi feito continua no registro de passos.
+            m.rodada = null;
+          }
         }
         // Impedida, a missão recomeça do zero se a pessoa mandar tentar de novo.
         if (m.estado === "blocked") m.rodada = null;
         if (!(await this.salvar(m))) return this.descartada(reservada, r.tipo);
-        await this.registrar(m, "mission.attempt_failed", "failed", sobre);
+        await this.registrar(m, "mission.attempt_failed", "failed", [...sobre, evidencia ? "com efeito novo confirmado" : "sem efeito novo confirmado"]);
+        if (m.estrategia !== atual) await this.registrar(m, "mission.strategy_changed", "info", [`${atual} → ${m.estrategia}`]);
         if (m.estado === "blocked") await this.registrar(m, "mission.blocked", "info", [curto(m.impedimento!, 200)]);
         return m;
       }
     }
+  }
+
+  /**
+   * Com plano aprovado, progresso é tarefa do plano concluída: escrita que não fecha tarefa nenhuma não
+   * prova que a missão avançou rumo ao objetivo (Autonomous Loop Engine V1).
+   */
+  private temPlanoAprovado(m: Missao): boolean {
+    return Boolean(m.plano?.aprovadoEm);
   }
 
   /** A única porta de troca de estado: fora da tabela TRANSICOES, nada muda. */
@@ -654,6 +753,10 @@ export class Missoes {
     m.impedimento = null;
     m.tentativas = 0;
     m.esperas = 0;
+    m.estrategia = ESTRATEGIA_INICIAL;
+    m.historicoEstrategia = [];
+    m.esperaDesde = null;
+    m.esperasSemMudanca = 0;
     m.propostaId = null;
     m.rodada = null;
     m.proximaTentativaEm = this.clock.now();
