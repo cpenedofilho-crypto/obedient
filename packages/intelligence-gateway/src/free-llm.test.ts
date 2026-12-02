@@ -1,7 +1,8 @@
+import { RequestBudget } from './budget.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { completeSynthetic } from './free-llm.js';
-const config = { enabled: true, endpoint: 'http://127.0.0.1:3001', apiKey: 'test-only', allowedModels: ['test'] };
+const config = { budget: new RequestBudget(10), enabled: true, endpoint: 'http://127.0.0.1:3001', apiKey: 'test-only', allowedModels: ['test'] };
 const input = { classification: 'synthetic' as const, prompt: 'Synthetic example', model: 'test' };
 test('disabled gateway does not send requests', async () => {
   await assert.rejects(completeSynthetic({ ...config, enabled: false }, input), /disabled/);
@@ -20,4 +21,16 @@ test('synthetic request uses bounded output and no redirects', async () => {
     return new Response(JSON.stringify({ choices: [] }), { status: 200 });
   };
   assert.deepEqual(await completeSynthetic(config, input, mock), { choices: [] });
+});
+
+test('exhausted budget prevents network call', async () => {
+  const mock: typeof fetch = async () => { throw new Error('unexpected network'); };
+  await assert.rejects(completeSynthetic({ ...config, budget: new RequestBudget(0) }, input, mock), /budget exhausted/);
+});
+test('budget reserves synchronously and rejects invalid limits', () => {
+  const budget = new RequestBudget(1);
+  budget.reserve();
+  assert.equal(budget.remaining, 0);
+  assert.throws(() => budget.reserve(), /exhausted/);
+  assert.throws(() => new RequestBudget(-1), /Invalid/);
 });
