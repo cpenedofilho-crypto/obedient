@@ -1,5 +1,7 @@
+import { RequestBudget } from './budget.js';
 export interface GatewayConfig {
   enabled: boolean;
+  budget: RequestBudget;
   endpoint: string;
   apiKey: string;
   allowedModels: readonly string[];
@@ -15,6 +17,7 @@ export async function completeSynthetic(
   if (!config.apiKey || !input.prompt || input.prompt.length > 16000) throw new Error('Invalid request');
   const url = new URL(config.endpoint);
   if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('Only isolated loopback gateway allowed');
+  config.budget.reserve();
   const response = await transport(new URL('/v1/chat/completions', url), {
     method: 'POST',
     redirect: 'error',
