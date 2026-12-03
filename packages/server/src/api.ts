@@ -13,6 +13,7 @@
 
 import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
 import { type Database, type OpcoesMotor, Sessoes, alterarIdentidadeDigital, comoUsuario, contestacoes, lerIdentidadeDigital, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
+import { gerarPreviaVoz, type ConfigVozDigital } from "./voz-digital.ts";
 import { lerMudancaIdentidade } from "./identidade-digital.ts";
 import { contexto } from "./contexto.ts";
 import { type ClienteOAuth, type Cofre, Conexoes, INTEGRACOES, STATE_TTL_MS, concederAoConectar } from "@obedient/integrations";
@@ -45,6 +46,7 @@ export interface Resposta {
 }
 
 export interface ConfigApi extends ConfigPasskey {
+  vozDigital?: ConfigVozDigital;
   motor?: Omit<OpcoesMotor, "clock">;
   /** Integrações com o Google. Sem isto, o app mostra que o servidor não tem integrações ligadas. */
   google?: { cliente: ClienteOAuth; cofre: Cofre; fetch?: typeof fetch };
@@ -247,6 +249,47 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
         return lerIdentidadeDigital(tx, s.userId);
       });
       return json(200, perfil);
+    }
+
+    if (caminho === "/api/voz-digital" || caminho === "/api/voz-digital/previa") {
+      const voz = cfg.vozDigital;
+      if (!voz || s.userId !== voz.titular) return erro(404, "voz_indisponivel", "piloto de voz não habilitado");
+      if (p.method === "GET" && caminho === "/api/voz-digital") {
+        const { rows: [atual] } = await comoUsuario(db, s.userId, tx => tx.query<{ voice_ref: string | null }>(
+          "select voice_ref from obedient.digital_identities where user_id = $1 and mode = 'digital_self'", [s.userId],
+        ));
+        return json(200, { nome: voz.nome, ativa: atual?.voice_ref === voz.voiceId, disponivel: !!atual, vinculo: sha256Hex(`voz:${token}`) });
+      }
+      if (p.method !== "POST") return erro(404, "rota", "não existe");
+      if (p.headers["x-obedient-voz"] !== sha256Hex(`voz:${token}`))
+        return erro(409, "sessao_alterada", "reabra sua configuração de voz");
+      const corpo = comCorpo(p);
+      if (!corpo || typeof corpo !== "object" || Array.isArray(corpo) || Object.keys(corpo).length !== 1 || !("acao" in corpo))
+        return erro(400, "voz", "pedido de voz inválido");
+      if (caminho === "/api/voz-digital" && (corpo.acao === "ativar" || corpo.acao === "desativar")) {
+        const ativar = corpo.acao === "ativar";
+        const ok = await comoUsuario(db, s.userId, async tx => {
+          const r = await tx.query("update obedient.digital_identities set voice_ref = $2 where user_id = $1 and (not $3::boolean or mode = 'digital_self') returning user_id", [s.userId, ativar ? voz.voiceId : null, ativar]);
+          if (!r.rows.length) return false;
+          await motorNaTransacao(tx, opcoesMotor).audit.record({
+            userId: s.userId, actor: `user:${s.userId}`, event: "user.voice_changed",
+            outcome: "info", reasons: [ativar ? "voz_ativada" : "voz_desativada"], constitutionVersion: CONSTITUTION_VERSION,
+          });
+          return true;
+        });
+        return ok ? json(200, { ativa: ativar }) : erro(409, "perfil", "ative o Digital Self antes de escolher a voz");
+      }
+      if (caminho === "/api/voz-digital/previa" && corpo.acao === "ouvir_previa") {
+        const perfil = await comoUsuario(db, s.userId, tx => tx.query(
+          "select 1 from obedient.digital_identities where user_id = $1 and mode = 'digital_self'", [s.userId],
+        ));
+        if (!perfil.rows.length) return erro(409, "perfil", "ative o Digital Self antes da prévia");
+        const l = limite.tentar(`voz-previa:${s.userId}`, { maximo: 3, janelaMs: 60_000 });
+        if (!l.ok) return devagar(l.tentarEmS);
+        try { return json(200, { mp3: await gerarPreviaVoz(voz) }); }
+        catch { return erro(502, "voz", "não deu para gerar a prévia agora"); }
+      }
+      return erro(400, "voz", "pedido de voz inválido");
     }
 
     // Art. 13: tudo o que o OBEDIENT tem sobre a pessoa, num arquivo aberto (JSON).

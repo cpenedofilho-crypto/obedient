@@ -699,3 +699,45 @@ describe("identidade digital privada", () => {
     await assert.rejects(comoUsuario(banco.db, outro, tx => tx.query("insert into obedient.digital_identities (user_id, mode, name) values ($1,'original','Troca')", [dona])), /row.level security/i);
   });
 });
+
+describe("piloto da voz digital", () => {
+  it("só o titular configura a voz e o provedor recebe uma frase fixa, com limite", async () => {
+    const titular = usuario("voz-titular");
+    const { token } = await cadastrar(titular);
+    const { token: outro } = await cadastrar(usuario("voz-outro"));
+    let chamadas = 0;
+    const vozId = "VozFicticia0001";
+    const comVoz = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN,
+      vozDigital: { titular, voiceId: vozId, nome: "Voz de teste", apiKey: "chave-ficticia", fetch: async (url, opts) => {
+        chamadas++;
+        assert.equal(String(url), `https://api.elevenlabs.io/v1/text-to-speech/${vozId}?output_format=mp3_44100_128`);
+        assert.equal(opts?.redirect, "error");
+        assert.match(String(opts?.body), /prévia da minha voz/);
+        assert.doesNotMatch(String(opts?.body), /Nome do Titular|chave-ficticia/);
+        return new Response(new Uint8Array([73, 68, 51]), { headers: { "content-type": "audio/mpeg" } });
+      } } }, clock);
+    const rota = "/api/voz-digital";
+    const { vinculo } = corpo<{ vinculo: string }>(await comVoz(get(rota, token)));
+    const h = { "x-obedient-voz": vinculo };
+    assert.equal((await api(get(rota, token))).status, 404);
+    assert.equal((await comVoz(get(rota, outro))).status, 404);
+    assert.equal((await comVoz(post(rota, { acao: "ativar" }, token, h))).status, 409);
+    const identidade = "/api/identidade-digital";
+    const id = corpo<{ vinculo: string }>(await api(get(identidade, token))).vinculo;
+    const salvar = (modo: string) => api(post(identidade, { acao: "salvar", modo, nome: "Nome do Titular" }, token, { "x-obedient-identidade": id }));
+    assert.equal((await salvar("digital_self")).status, 200);
+    assert.equal((await comVoz(post(rota + "/previa", { acao: "ouvir_previa", texto: "não pode" }, token, h))).status, 400);
+    assert.equal(chamadas, 0);
+    const preview = () => comVoz(post(rota + "/previa", { acao: "ouvir_previa" }, token, h));
+    assert.equal(corpo(await preview()).mp3, "SUQz");
+    assert.equal((await preview()).status, 200);
+    assert.equal((await preview()).status, 200);
+    assert.equal((await preview()).status, 429);
+    assert.equal(chamadas, 3);
+    assert.equal(corpo(await comVoz(post(rota, { acao: "ativar" }, token, h))).ativa, true);
+    assert.equal(corpo(await comVoz(get(rota, token))).ativa, true);
+    assert.equal((await salvar("original")).status, 200);
+    assert.equal((await salvar("digital_self")).status, 200);
+    assert.equal(corpo(await comVoz(get(rota, token))).ativa, false);
+  });
+});

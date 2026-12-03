@@ -327,6 +327,32 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     assert.equal(await p.getByLabel("Nome do avatar").inputValue(), "");
   });
 
+  it("ditado local preenche um rascunho, não envia a missão", async () => {
+    let envios = 0;
+    const observar = (req: { url(): string }) => { if (req.url().endsWith("/api/acoes")) envios++; };
+    p.on("request", observar);
+    await p.evaluate(() => {
+      class Local {
+        static async available(o: { processLocally: boolean }) { return o.processLocally ? "available" : "unavailable"; }
+        processLocally = false;
+        onresult?: (e: { results: { transcript: string }[][] }) => void;
+        start() {
+          if (!this.processLocally) throw new Error("Não pode enviar áudio à nuvem");
+          queueMicrotask(() => this.onresult?.({ results: [[{ transcript: "Conferir meus retornos de hoje" }]] }));
+        }
+        abort() {}
+      }
+      Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: Local });
+    });
+    await p.getByRole("button", { name: "Ditar no aparelho" }).click();
+    await p.getByText("Ditado pronto. Revise o texto antes de pedir ao agente.").waitFor();
+    assert.equal(await p.locator("#m-objetivo").inputValue(), "Conferir meus retornos de hoje");
+    assert.equal(envios, 0);
+    await p.getByRole("button", { name: "Parar ditado" }).click();
+    await p.locator("#m-objetivo").fill("");
+    p.off("request", observar);
+  });
+
   it("apagar o que o OBEDIENT sabe: confirmação, um passo, e o painel mostra o resultado", async () => {
     await p.getByRole("button", { name: "Apagar o que o OBEDIENT sabe sobre mim" }).click();
     await p.getByText("Não dá para desfazer.", { exact: false }).waitFor();

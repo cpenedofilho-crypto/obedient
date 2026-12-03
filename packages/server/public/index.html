@@ -137,6 +137,8 @@
         <section aria-labelledby="t-missoes">
           <h3 id="t-missoes">Missões</h3>
           <form id="f-missao" class="formulario">
+            <button id="voz-ditar" class="botao discreto" type="button">Ditar no aparelho</button>
+            <p id="voz-ditado-status" role="status"></p>
             <label for="m-objetivo">O que você quer que o agente faça?</label>
             <textarea id="m-objetivo" rows="3" maxlength="2000" required placeholder="Fale comigo..."></textarea>
             <label for="m-teto">Gastar no máximo</label>
@@ -218,6 +220,18 @@
             </fieldset>
           </form>
           <p id="d-status" class="estado" role="status"></p>
+          <div id="voz-config" hidden>
+            <h4>Voz do Digital Self</h4>
+            <p id="voz-nome"></p>
+            <p class="ajuda">A prévia manda à ElevenLabs apenas a frase abaixo, sem foto, nome ou mensagens.</p>
+            <p>Olá. Sou o avatar de inteligência artificial do OBEDIENT. Esta é uma prévia da minha voz.</p>
+            <div class="acoes">
+              <button id="voz-ouvir" class="botao" type="button">Gerar prévia da voz</button>
+              <button id="voz-escolher" class="botao" type="button">Usar esta voz no Digital Self</button>
+            </div>
+            <p id="voz-status" role="status"></p>
+            <audio id="voz-audio" controls preload="none" aria-label="Prévia de voz do Digital Self" hidden></audio>
+          </div>
         </section>
 
         <section aria-labelledby="t-dados">
