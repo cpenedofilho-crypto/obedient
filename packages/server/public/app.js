@@ -71,7 +71,11 @@ const fila = new Fila(armazem, async (op) => {
   } catch {
     return { tipo: "temporaria" };
   }
-  if (r.status === 200) return { tipo: "resultado", resultado: (await r.json()).resultado };
+  if (r.status === 200) {
+    const { resultado } = await r.json();
+    if (op.acao.tipo === "apagar_tudo" && resultado?.ok) limparIdentidade();
+    return { tipo: "resultado", resultado };
+  }
   if (r.status === 401) return { tipo: "sessao" };
   // Pedido malformado ou de fora do app: não adianta reenviar.
   if (r.status === 400 || r.status === 403) return { tipo: "resultado", resultado: { ok: false, tipo: op.acao.tipo, codigo: "invalido", mensagem: "O app não conseguiu enviar esta ação. Atualize a página." } };

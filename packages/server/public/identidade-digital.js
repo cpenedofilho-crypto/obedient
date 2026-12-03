@@ -24,6 +24,7 @@ let versao = 0;
 /** @type {string | null} */
 let avatarNovo = null;
 let ocupado = false;
+let carregando = false;
 let vinculo = "";
 
 /** @param {HTMLCanvasElement} canvas @param {string | null} rgb */
@@ -102,6 +103,7 @@ function mostrarPerfil(perfil) {
 export function limparIdentidade() {
   versao++;
   ocupado = false;
+  carregando = false;
   vinculo = "";
   mostrarPerfil(null);
   campos.disabled = true;
@@ -109,7 +111,9 @@ export function limparIdentidade() {
 }
 
 export async function carregarIdentidade() {
-  limparIdentidade();
+  // Atualizações do painel nunca descartam a edição de identidade em andamento.
+  if (carregando || vinculo) return;
+  carregando = true;
   const v = versao;
   try {
     const r = await fetch(ROTA, { cache: "no-store" });
@@ -121,6 +125,8 @@ export async function carregarIdentidade() {
     campos.disabled = false;
   } catch {
     if (v === versao) status.textContent = "Identidade indisponível. Reabra o app com internet para tentar novamente.";
+  } finally {
+    if (v === versao) carregando = false;
   }
 }
 
