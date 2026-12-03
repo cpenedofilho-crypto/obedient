@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ManualClock } from "@obedient/core";
-import { comoOperador, comoUsuario, memoriaNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
+import { comoOperador, comoUsuario, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
 import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-de-teste.ts";
 import { AutenticadorDeTeste } from "./autenticador-de-teste.ts";
 import { COOKIE, criarApi, lerCookie, type Pedido } from "./api.ts";
@@ -778,4 +778,57 @@ it("titular ativa e revoga autoridade de WhatsApp pelo app, sem conceder a outra
   assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, true);
   assert.equal((await app(post(rota, { ligar: false }, token))).status, 200);
   assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, false);
+});
+
+it("voz do recibo usa a entrega persistida, só do titular e sem texto livre", async () => {
+  const u = usuario("voz-recibo");
+  const otherUser = usuario("voz-recibo-outra");
+  const { token } = await cadastrar(u);
+  const { token: outro } = await cadastrar(otherUser);
+  const voiceId = "VozFicticiaRecibo";
+  const falas: string[] = [];
+  const app = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN,
+    whatsappPiloto: { titular: u, remetente: "fonte-teste", destinos: [],
+      gateway: { enviar: async () => assert.fail("áudio não envia WhatsApp"), recibo: async () => null } },
+    vozDigital: { titular: u, voiceId, nome: "Voz fictícia", apiKey: "token-ficticio", fetch: async (_url, req) => {
+      const p = JSON.parse(String(req?.body));
+      assert.deepEqual(Object.keys(p).sort(), ["model_id", "text"]);
+      assert.doesNotMatch(JSON.stringify(p), /conteúdo sigiloso|voz-recibo|Fundador|wamid|12345/);
+      falas.push(p.text);
+      return new Response(new Uint8Array([73, 68, 51]), { headers: { "content-type": "audio/mpeg" } });
+    } },
+  }, clock);
+  const criar = (dono: string) => comoUsuario(banco.db, dono, async tx => {
+    const m = await missoesNaTransacao(tx, motorNaTransacao(tx, { clock }), clock).criar(dono, "obedient", "Conteúdo sigiloso");
+    await tx.query("insert into obedient.whatsapp_pilot_dispatches (user_id, mission_id, approval_id, state) values ($1,$2,'teste','aceito')", [dono, m.id]);
+    return m.id;
+  });
+  const id = await criar(u), privado = await criar(otherUser);
+  const voz = "/api/voz-digital";
+  const vinculo = corpo<{ vinculo: string }>(await app(get(voz, token))).vinculo;
+  const h = { "x-obedient-voz": vinculo };
+  const recibo = (dados: unknown, t: string = token, headers: Record<string, string> = h) => app(post(voz + "/recibo", dados, t, headers));
+  assert.equal((await recibo({ missaoId: id }, outro)).status, 404);
+  assert.equal((await recibo({ missaoId: id }, token, { ...h, origin: "https://fora.test" })).status, 403);
+  assert.equal((await recibo({ missaoId: id }, token, { "x-obedient-voz": "stale" })).status, 409);
+  assert.equal((await recibo({ missaoId: id })).status, 409);
+  await comoUsuario(banco.db, u, tx => tx.query("insert into obedient.digital_identities (user_id, mode, name, voice_ref) values ($1,'digital_self','Fundador fictício',$2)", [u, voiceId]));
+  assert.equal((await recibo({ missaoId: privado })).status, 404);
+  assert.equal((await recibo({ missaoId: id, estado: "entregue" })).status, 400);
+  assert.deepEqual(falas, []);
+  const primeiro = await recibo({ missaoId: id });
+  assert.equal(primeiro.headers["cache-control"], "no-store");
+  assert.equal(corpo(primeiro).mp3, "SUQz");
+  await comoUsuario(banco.db, u, tx => tx.query("update obedient.whatsapp_pilot_dispatches set message_key = 'a', webhook_key = 'a', webhook_status = 'enviado' where mission_id = $1", [id]));
+  assert.equal((await recibo({ missaoId: id })).status, 200);
+  await comoUsuario(banco.db, u, tx => tx.query("update obedient.whatsapp_pilot_dispatches set webhook_status = 'entregue' where mission_id = $1", [id]));
+  assert.equal((await recibo({ missaoId: id })).status, 200);
+  assert.equal((await recibo({ missaoId: id })).status, 429);
+  assert.deepEqual(falas, [
+    "A mensagem foi aceita, mas o envio pelo WhatsApp ainda não foi confirmado.",
+    "O WhatsApp confirmou o envio. A entrega ainda não foi confirmada.",
+    "O WhatsApp confirmou a entrega da mensagem.",
+  ]);
+  await app(post(voz, { acao: "desativar" }, token, h));
+  assert.equal((await recibo({ missaoId: id })).status, 409);
 });

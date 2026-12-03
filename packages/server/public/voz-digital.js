@@ -9,6 +9,11 @@ const status = $("voz-status");
 const ouvir = /** @type {HTMLButtonElement} */ ($("voz-ouvir"));
 const escolher = /** @type {HTMLButtonElement} */ ($("voz-escolher"));
 const audio = /** @type {HTMLAudioElement} */ ($("voz-audio"));
+const audioRecibo = /** @type {HTMLAudioElement} */ ($("voz-recibo-audio"));
+const statusRecibo = $("voz-recibo-status");
+let pedidoRecibo = 0;
+let gerandoRecibo = false;
+
 /** @typedef {{lang: string, processLocally: boolean, continuous: boolean, interimResults: boolean, onresult: ((e: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null, onerror: (() => void) | null, onend: (() => void) | null, start():void, abort():void}} Reconhecimento */
 /** @typedef {{new(): Reconhecimento, available?: (o: {langs: string[], processLocally: boolean}) => Promise<string>}} Reconhecedor */
 /** @type {Reconhecimento | null} */ let reconhecendo = null;
@@ -29,6 +34,7 @@ function pararDitado() {
 }
 export function limparVoz() {
   sessao++;
+  limparAudioRecibo();
   preparando = false;
   ditar.disabled = false;
   pararDitado();
@@ -91,12 +97,12 @@ async function mudar(preview = false) {
     const dado = await r.json();
     if (v !== sessao) return;
     if (preview) {
-      if (typeof dado.mp3 !== "string" || dado.mp3.length > 700_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(dado.mp3)) throw new Error();
-      audio.src = "data:audio/mpeg;base64," + dado.mp3;
+      audio.src = urlMp3(dado.mp3);
       audio.hidden = false;
       status.textContent = "Prévia pronta. Use o botão de reprodução abaixo.";
     } else {
       ativa = dado.ativa === true;
+      if (!ativa) limparAudioRecibo();
       status.textContent = ativa ? "Voz vinculada à sua identidade digital." : "Voz desvinculada.";
     }
   } catch {
@@ -105,6 +111,54 @@ async function mudar(preview = false) {
     if (v === sessao) { ocupado = false; botoes(); }
   }
 }
+/** @param {unknown} b64 */
+function urlMp3(b64) {
+  if (typeof b64 !== "string" || b64.length > 700_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error();
+  return "data:audio/mpeg;base64," + b64;
+}
+
+function limparAudioRecibo() {
+  pedidoRecibo++;
+  gerandoRecibo = false;
+  audioRecibo.pause();
+  audioRecibo.removeAttribute("src");
+  audioRecibo.load();
+  audioRecibo.hidden = true;
+  statusRecibo.textContent = "";
+}
+
+/** @param {string} missaoId */
+export async function ouvirReciboWhatsApp(missaoId) {
+  if (gerandoRecibo) return;
+  if (!ativa || !vinculo) {
+    statusRecibo.textContent = "Ative a voz do Digital Self para ouvir. O comprovante em texto continua acima.";
+    return;
+  }
+  limparAudioRecibo();
+  const p = pedidoRecibo;
+  gerandoRecibo = true;
+  audio.pause();
+  statusRecibo.textContent = "Buscando o comprovante atual…";
+  try {
+    const r = await fetch(ROTA + "/recibo", {
+      method: "POST", cache: "no-store",
+      headers: { "content-type": "application/json", "x-obedient": "1", "x-obedient-voz": vinculo },
+      body: JSON.stringify({ missaoId }),
+    });
+    if (!r.ok) throw new Error();
+    const dados = await r.json();
+    if (p !== pedidoRecibo) return;
+    audioRecibo.src = urlMp3(dados.mp3);
+    audioRecibo.hidden = false;
+    statusRecibo.textContent = "Comprovante em áudio pronto. Use o controle de reprodução.";
+    audioRecibo.scrollIntoView({ block: "nearest" });
+  } catch {
+    if (p === pedidoRecibo) statusRecibo.textContent = "Não deu para carregar o áudio. Use o comprovante em texto.";
+  } finally {
+    if (p === pedidoRecibo) gerandoRecibo = false;
+  }
+}
+
 ouvir.addEventListener("click", () => void mudar(true));
 escolher.addEventListener("click", () => void mudar());
 document.addEventListener("obedient:identidade-salva", () => { limparVoz(); void carregarVoz(); });

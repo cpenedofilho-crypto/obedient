@@ -23,12 +23,29 @@ export function configurarVozDigital(env: NodeJS.ProcessEnv): ConfigVozDigital |
 }
 
 /** Prévia sem dado pessoal: não aceita texto do navegador, URL, nem voz fornecida pela requisição. */
-export async function gerarPreviaVoz(c: ConfigVozDigital): Promise<string> {
+export function gerarPreviaVoz(c: ConfigVozDigital): Promise<string> {
+  return sintetizar(c, FRASE);
+}
+
+const FRASES_RECIBO = {
+  reservado: "O envio pelo WhatsApp ainda não foi confirmado.",
+  aceito: "A mensagem foi aceita, mas o envio pelo WhatsApp ainda não foi confirmado.",
+  enviado: "O WhatsApp confirmou o envio. A entrega ainda não foi confirmada.",
+  entregue: "O WhatsApp confirmou a entrega da mensagem.",
+  falhou: "O envio da mensagem pelo WhatsApp não foi confirmado.",
+  incerto: "Não consegui confirmar o envio pelo WhatsApp. Confira antes de tentar novamente.",
+} as const;
+
+export function gerarVozRecibo(c: ConfigVozDigital, estado: keyof typeof FRASES_RECIBO): Promise<string> {
+  return sintetizar(c, FRASES_RECIBO[estado]);
+}
+
+async function sintetizar(c: ConfigVozDigital, texto: string): Promise<string> {
   if (!/^[A-Za-z0-9]{10,64}$/.test(c.voiceId)) throw new Error("voz inválida");
   const r = await (c.fetch ?? fetch)(`${ROTA}/${c.voiceId}?output_format=mp3_44100_128`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(12_000),
     headers: { "xi-api-key": c.apiKey, "content-type": "application/json", accept: "audio/mpeg" },
-    body: JSON.stringify({ text: FRASE, model_id: "eleven_multilingual_v2" }),
+    body: JSON.stringify({ text: texto, model_id: "eleven_multilingual_v2" }),
   });
   const leitor = r.body?.getReader();
   if (!leitor) throw new Error("áudio ausente");

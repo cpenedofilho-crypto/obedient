@@ -14,8 +14,8 @@
 import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
 import { type Database, type OpcoesMotor, Sessoes, alterarIdentidadeDigital, comoUsuario, contestacoes, lerIdentidadeDigital, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
 import { WEBHOOK_META_PILOTO } from "./whatsapp-meta.ts";
-import { configurarAutoridadeWhatsApp, recibosWhatsApp, temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
-import { gerarPreviaVoz, type ConfigVozDigital } from "./voz-digital.ts";
+import { configurarAutoridadeWhatsApp, estadoWhatsApp, recibosWhatsApp, temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
+import { gerarPreviaVoz, gerarVozRecibo, type ConfigVozDigital } from "./voz-digital.ts";
 import { lerMudancaIdentidade } from "./identidade-digital.ts";
 import { contexto } from "./contexto.ts";
 import { type ClienteOAuth, type Cofre, Conexoes, INTEGRACOES, STATE_TTL_MS, concederAoConectar } from "@obedient/integrations";
@@ -234,7 +234,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           const whatsappPiloto = !!cfg.whatsappPiloto && await temWhatsApp(c.motor, cfg.whatsappPiloto, s.userId, clock.now(), "obedient");
           const whatsappConfiguravel = cfg.whatsappPiloto?.titular === s.userId;
           const recibos = whatsappConfiguravel ? await recibosWhatsApp(tx, s.userId, painel.missoes.map(m => m.id)) : {};
-          return { ...painel, whatsappPiloto, whatsappConfiguravel, recibosWhatsApp: recibos, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
+          return { ...painel, whatsappPiloto, whatsappConfiguravel, recibosWhatsApp: recibos,
+            vozDoReciboDisponivel: whatsappConfiguravel && cfg.vozDigital?.titular === s.userId, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
 
@@ -281,7 +282,7 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
       return json(200, perfil);
     }
 
-    if (caminho === "/api/voz-digital" || caminho === "/api/voz-digital/previa") {
+    if (caminho === "/api/voz-digital" || caminho === "/api/voz-digital/previa" || caminho === "/api/voz-digital/recibo") {
       const voz = cfg.vozDigital;
       if (!voz || s.userId !== voz.titular) return erro(404, "voz_indisponivel", "piloto de voz não habilitado");
       if (p.method === "GET" && caminho === "/api/voz-digital") {
@@ -294,6 +295,24 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
       if (p.headers["x-obedient-voz"] !== sha256Hex(`voz:${token}`))
         return erro(409, "sessao_alterada", "reabra sua configuração de voz");
       const corpo = comCorpo(p);
+      if (caminho === "/api/voz-digital/recibo") {
+        if (cfg.whatsappPiloto?.titular !== s.userId) return erro(404, "voz", "recibo indisponível");
+        if (!corpo || typeof corpo !== "object" || Array.isArray(corpo) || Object.keys(corpo).length !== 1 ||
+            !("missaoId" in corpo) || typeof corpo.missaoId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(corpo.missaoId))
+          return erro(400, "voz", "pedido de recibo inválido");
+        const perfil = await comoUsuario(db, s.userId, tx => tx.query(
+          "select 1 from obedient.digital_identities where user_id = $1 and mode = 'digital_self' and voice_ref = $2", [s.userId, voz.voiceId],
+        ));
+        if (!perfil.rows.length) return erro(409, "voz_desativada", "ative a voz da sua identidade digital");
+        const e = await estadoWhatsApp(db, s.userId, corpo.missaoId);
+        if (!e) return erro(404, "voz", "recibo indisponível");
+        const l = limite.tentar(`voz-recibo:${s.userId}`, { maximo: 3, janelaMs: 60_000 });
+        if (!l.ok) return devagar(l.tentarEmS);
+        const dia = limite.tentar(`voz-recibo-dia:${s.userId}`, { maximo: 20, janelaMs: 86_400_000 });
+        if (!dia.ok) return devagar(dia.tentarEmS);
+        try { return json(200, { mp3: await gerarVozRecibo(voz, e) }); }
+        catch { return erro(502, "voz", "não deu para gerar o áudio agora"); }
+      }
       if (!corpo || typeof corpo !== "object" || Array.isArray(corpo) || Object.keys(corpo).length !== 1 || !("acao" in corpo))
         return erro(400, "voz", "pedido de voz inválido");
       if (caminho === "/api/voz-digital" && (corpo.acao === "ativar" || corpo.acao === "desativar")) {
