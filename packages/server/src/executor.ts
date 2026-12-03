@@ -53,6 +53,7 @@ import { SISTEMA_GROWTH_OS, SISTEMA_GROWTH_OS_CODIGO, SISTEMA_GROWTH_OS_COMPRAS,
 import { type ConfigDeploys, SISTEMA_DEPLOYS, executorDeploys, itensDeploys, temDeploys } from "./deploys.ts";
 import { type ConexaoMcp, type ServidorMcp, executorMcp, itensMcp, motivoMcp, servidoresDaPessoa } from "./mcp-servidores.ts";
 import { type Database, type NovoPasso, type OpcoesMotor, PgMissionStore, type TipoPasso, comoUsuario, lerIdentificacao, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao, passosNaTransacao } from "@obedient/store-postgres";
+import { CHAVE_WHATSAPP, SISTEMA_WHATSAPP, desfechoWhatsApp, estadoWhatsApp, executorWhatsApp, ferramentaWhatsApp, prepararWhatsApp, temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
 import { ANALISAR_JOGO, CHAVE_ANALISAR_JOGO, ferramentaAnalisarJogo, executarAnaliseJogo } from "./estrategia.ts";
 
 export const CONCLUIR = "concluir_missao";
@@ -107,6 +108,7 @@ export interface DepsExecutor {
   deploys?: ConfigDeploys | null;
   /** Servidores MCP do dono (mcp-servidores.ts). Ausente: nenhum. */
   mcp?: { servidores: readonly ServidorMcp[]; conexao(s: ServidorMcp, userId: string): ConexaoMcp } | null;
+  whatsappPiloto?: WhatsAppPiloto;
   log?: (e: Record<string, unknown>) => void;
   /** Tempo máximo por chamada de ferramenta (padrão TIMEOUT_FERRAMENTA_MS). */
   timeoutFerramentaMs?: number;
@@ -366,6 +368,11 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
 
   return async (missao: Missao): Promise<ResultadoTentativa> => {
     const u = missao.userId;
+    // Uma missão explícita, só para este efeito e no ambiente de homologação.
+    const pediuWhatsApp = missao.mandato.ferramentas?.includes(CHAVE_WHATSAPP);
+    const mandatoWhatsApp = missao.mandato.ambientes?.length === 1 && missao.mandato.ambientes[0] === "homologacao" &&
+      missao.mandato.ferramentas?.length === 1 && missao.mandato.ferramentas[0] === CHAVE_WHATSAPP;
+    if (pediuWhatsApp && !mandatoWhatsApp) return { tipo: "impedida", motivo: "WhatsApp requer uma missão exclusiva em homologação.", custoCentavos: 0 };
     const abrir: AbrirMotor = (fn) => comoUsuario(d.db, u, (tx) => fn(motorNaTransacao(tx, opcoes)));
     const gravar = (p: Omit<NovoPasso, "missionId" | "userId" | "tentativa" | "criadoEm">) =>
       comoUsuario(d.db, u, (tx) => passosNaTransacao(tx).registrar({ ...p, missionId: missao.id, userId: u, tentativa: missao.tentativas, cerca: missao.cerca, criadoEm: d.clock.now() }));
@@ -398,11 +405,14 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       const deploys = Boolean(d.deploys?.usuarios.has(u)) && (await temDeploys(motor, u, d.clock.now()));
       // MCP: servidores em que a pessoa está na lista do dono E tem grant vigente.
       const mcp = d.mcp ? await servidoresDaPessoa(motor, d.mcp.servidores, u, d.clock.now()) : [];
-      const conectadas = [...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)];
+      const whats = mandatoWhatsApp && d.whatsappPiloto && await temWhatsApp(motor, d.whatsappPiloto, u, d.clock.now(), missao.agente) ? d.whatsappPiloto : null;
+      const conectadas = [...(whats ? [SISTEMA_WHATSAPP] : []), ...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)];
       const memoria = memoriaNaTransacao(tx, motor, d.clock);
       const categorias = (await memoria.categorias(u)).filter((c) => c.ligada).map((c) => c.id);
-      return { google, growthOs, growthCompras, growthCodigo, deploys, mcp, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
+      return { google, growthOs, growthCompras, growthCodigo, deploys, mcp, whats, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
     });
+
+    if (mandatoWhatsApp && !ctx.whats) return { tipo: "impedida", motivo: "WhatsApp de homologação indisponível ou sem autorização vigente.", custoCentavos: 0 };
 
     // O teto que vale é o menor: o que resta da missão ou o que resta do mês (D21).
     const gastoDoMes = await comoUsuario(d.db, u, (tx) => missoesNaTransacao(tx, motorNaTransacao(tx, opcoes), d.clock).gastoDoMes(u));
@@ -482,6 +492,10 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     if (ctx.growthCompras) for (const i of itensGrowthOsCompras()) catalogo.set(i.definicao.name, i);
     if (ctx.growthCodigo) for (const i of itensGrowthOsCodigo()) catalogo.set(i.definicao.name, i);
     if (ctx.deploys && d.deploys) for (const i of itensDeploys(d.deploys)) catalogo.set(i.definicao.name, i);
+    if (ctx.whats) {
+      const item = ferramentaWhatsApp(ctx.whats);
+      catalogo.set(item.definicao.name, item);
+    }
     // MCP: as ferramentas de cada servidor saem do tools/list, filtradas pela lista do dono. Servidor fora do ar fica de fora desta vez.
     const conexoesMcp = new Map<string, ConexaoMcp>();
     for (const s of ctx.mcp) {
@@ -497,7 +511,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // Mandato (M4): a missão só enxerga as ferramentas que ele lista; as outras nem são oferecidas.
     // Só estreita: as internas (concluir, lembrar) ficam, e o resto continua sob os grants.
     // O ambiente (M5) vem da configuração do servidor MCP; o resto (Google, Growth OS) é produção.
-    const ambienteDe = (chave: string) => ctx.mcp.find((s) => chave.startsWith(`${s.id}/`))?.ambiente ?? "producao";
+    const ambienteDe = (chave: string) => chave === CHAVE_WHATSAPP ? "homologacao" : ctx.mcp.find((s) => chave.startsWith(`${s.id}/`))?.ambiente ?? "producao";
     for (const [nome, item] of [...catalogo]) if (categoriaDe(item) && !cabeNoMandato(missao.mandato, item.chave, ambienteDe(item.chave))) catalogo.delete(nome);
     // A espera (M6) só existe quando a missão tem uma ferramenta de trabalho longo em outro sistema.
     const temCodigo = [...catalogo.values()].some((i) => i.chave === CHAVE_ABRIR_CODIGO || i.chave === CHAVE_STATUS_CODIGO);
@@ -543,8 +557,17 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       : null;
     const mcp = conexoesMcp.size ? executorMcp(ctx.mcp, conexoesMcp) : null;
     const deploys = ctx.deploys && d.deploys ? executorDeploys(d.deploys, d.http) : null;
-    const governada = google || growth || mcp || deploys
+    const whatsapp = ctx.whats ? executorWhatsApp(ctx.whats, d.db, u, async () => {
+      if (!(await aindaMinha())) return false;
+      return abrir(async motor => !(await motor.stop.blockingScope(u)) &&
+        await temWhatsApp(motor, ctx.whats!, u, d.clock.now(), missao.agente));
+    }) : null;
+    const governada = google || growth || mcp || deploys || whatsapp
       ? chamarComEthicsEmEtapas(abrir, { userId: u, agentId: missao.agente, correlationId: missao.id }, (sistema, ferramenta, args, execucao) => {
+        if (sistema === SISTEMA_WHATSAPP) {
+          if (!whatsapp) throw new Error("WhatsApp de homologação indisponível");
+          return whatsapp(sistema, ferramenta, args, execucao);
+        }
         if (conexoesMcp.has(sistema)) return mcp!(sistema, ferramenta, args);
         if (sistema === SISTEMA_DEPLOYS) {
           if (!deploys) throw new Error("deploys desligados neste servidor");
@@ -580,6 +603,13 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       if (item.chave === CHAVE_CONCLUIR) {
         const v = lerDesfecho(args);
         if (typeof v === "string") return { status: "tool_error", motivo: v, approvalId: null, resultado: null };
+        if (mandatoWhatsApp) {
+          // Texto e estado saem do comprovante persistido, não do modelo.
+          const e = await estadoWhatsApp(d.db, u, missao.id);
+          desfecho = desfechoWhatsApp(e);
+          return { status: "succeeded", motivo: null, approvalId: null,
+            resultado: { registrado: true, estado: e, proximo_passo: "encerre a resposta" } };
+        }
         if (v.tipo !== "feito") {
           desfecho = { tipo: v.tipo, explicacao: v.explicacao };
           return { status: "succeeded", motivo: null, approvalId: null, resultado: { registrado: true, proximo_passo: "encerre a resposta" } };
@@ -657,7 +687,9 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
         }
       }
       if (!governada) return { status: "denied", motivo: "integrações desligadas neste servidor", approvalId: null, resultado: null };
-      const res = await governada(item, args, approvalId);
+      const aprovaveis = item.chave === CHAVE_WHATSAPP && ctx.whats ? prepararWhatsApp(ctx.whats, args, ctx.identificacao) : args;
+      if (!aprovaveis) return { status: "denied", motivo: "Destinatário, texto ou identificação inválidos para WhatsApp.", approvalId: null, resultado: null };
+      const res = await governada(item, aprovaveis, approvalId);
       if (res.status === "succeeded") externo = true;
       if (res.status === "succeeded" && item.chave === CHAVE_STATUS_CODIGO) {
         prVisto = prDaSituacao(res.resultado) ?? prVisto;

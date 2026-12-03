@@ -19,6 +19,7 @@ import { agendarMissoes } from "./agendador.ts";
 import { CONCLUIR, CONCLUIR_TAREFA, PROPOR_PLANO, executorDeMissoes, type ModeloComGasto, textoIncerto } from "./executor.ts";
 import { ANALISAR_JOGO } from "./estrategia.ts";
 import { processarMissoes } from "./processador.ts";
+import { CHAVE_WHATSAPP, ENVIAR_WHATSAPP, FINALIDADE_WHATSAPP, SISTEMA_WHATSAPP, estadoWhatsApp, executorWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
 
 const T0 = new Date("2026-11-03T12:00:00Z");
 const CLIENTE = { clientId: "id", clientSecret: "segredo", redirectUri: "https://obedient.exemplo.test/api/conexoes/retorno" };
@@ -992,5 +993,116 @@ describe("executor das missões: chave de idempotência até o destino (D20, M5)
     await processarMissoes(banco.db, u, ex, {}, c.clock);
     assert.equal(corpos.length, 1);
     assert.equal((JSON.parse(corpos[0]!) as { id: string }).id, idDeEvento(`${u}\n${m.id}\ngoogle_agenda.criar_evento\n${payloadHash(args)}`));
+  });
+});
+
+describe("Action Engine: WhatsApp de homologação", () => {
+  async function preparar(opcao: "entregue" | "aceito" | "timeout" | "recibo-trocado" = "entregue") {
+    const c = montar();
+    const u = usuario();
+    let chamadas = 0;
+    let ultima: { idOperacao: string; para: string; texto: string } | undefined;
+    const piloto: WhatsAppPiloto = {
+      titular: u, remetente: "linha-teste",
+      destinos: [{ id: "teste", nome: "Contato fictício", e164: "+15550100000" }],
+      gateway: {
+        async enviar(req) {
+          chamadas++; ultima = req;
+          if (opcao === "timeout") throw new Error("timeout simulado");
+          return { idOperacao: req.idOperacao, idMensagem: "ficticio.1" };
+        },
+        async recibo(idOperacao, idMensagem) {
+          return opcao === "aceito" ? null : { idOperacao: opcao === "recibo-trocado" ? "outra-operacao" : idOperacao, idMensagem, estado: "entregue" };
+        },
+      },
+    };
+    const grant = (consent = true) => c.motor(u, async m => {
+      await m.grants.grant({ userId: u, agentId: "obedient", systemId: SISTEMA_WHATSAPP, capability: ENVIAR_WHATSAPP,
+        purpose: "Piloto com contato fictício.", limits: { maxRisk: "HIGH", autonomousUpTo: "LOW", maxAmount: null, amountField: null },
+        expiresAt: new Date(T0.getTime() + 3600_000) }, u);
+      if (consent) {
+        await m.consent.give(u, FINALIDADE_WHATSAPP, "contacts");
+        await m.consent.give(u, FINALIDADE_WHATSAPP, "comunicacoes");
+      }
+    });
+    await comoUsuario(banco.db, u, tx => gravarIdentificacao(tx, u, "A pedido da titular"));
+    const criar = (ambiente = "homologacao") => c.missoes(u, ms => ms.criar(u, "obedient", "Envie um teste para o código teste.", {
+      mandato: { ambientes: [ambiente], ferramentas: [CHAVE_WHATSAPP] },
+    }));
+    const r = (destinatario = "teste") => roteiro(0,
+      usar("whats", "whatsapp_piloto_enviar", { destinatario, texto: "A".repeat(350) + " Fim da mensagem." }),
+      concluir("feito", "O modelo não pode afirmar entrega sem recibo."), encerrar);
+    const executar = (modelo: ReturnType<typeof roteiro>) => executorDeMissoes({ db: banco.db, conexoes: null, novoModelo: modelo.novo,
+      centavosPorDolar: 600, clock: c.clock, whatsappPiloto: piloto });
+    return { c, u, piloto, grant, criar, processar: (modelo: ReturnType<typeof roteiro>) => processarMissoes(banco.db, u, executar(modelo), {}, c.clock),
+      r, chamadas: () => chamadas, ultima: () => ultima };
+  }
+
+  it("requer aprovação explícita e só confirma entrega pelo recibo correlacionado", async () => {
+    const t = await preparar();
+    await t.grant();
+    const missao = await t.criar();
+    const r = t.r();
+    const [primeira] = await t.processar(r);
+    assert.equal(primeira?.estado, "waiting_approval");
+    assert.equal(t.chamadas(), 0);
+    const p = await t.c.motor(t.u, async m => (await m.approvals.pending(t.u))[0]!);
+    assert.equal(p.payload.args.destino_confirmado, "Contato fictício · final 0000");
+    assert.equal(String(p.payload.args.texto).endsWith("Fim da mensagem."), true);
+    assert.equal(JSON.stringify(p.payload).includes("+15550100000"), false);
+    assert.equal(JSON.stringify(r.pedidos).includes("Contato fictício"), false);
+    await t.c.motor(t.u, m => m.approve(p.id, { id: t.u, kind: "user", strongAuth: true }, p.payloadHash));
+    const [fim] = await t.processar(r);
+    assert.deepEqual(fim?.desfecho, { tipo: "feito", explicacao: "O WhatsApp confirmou a entrega da mensagem." });
+    assert.equal(t.ultima()?.para, "+15550100000");
+    assert.match(t.ultima()?.texto ?? "", /Fim da mensagem\.\n\nA pedido da titular\nMensagem enviada pelo assistente de IA OBEDIENT\.$/);
+    assert.equal(await estadoWhatsApp(banco.db, t.u, missao.id), "entregue");
+    assert.equal(await estadoWhatsApp(banco.db, usuario(), missao.id), null);
+
+    // Mesmo com uma aprovação nova, uma missão que reservou o envio não repete o efeito.
+    const enviar = executorWhatsApp(t.piloto, banco.db, t.u, async () => true);
+    await assert.rejects(enviar(SISTEMA_WHATSAPP, ENVIAR_WHATSAPP, p.payload.args, { approvalId: "outra", correlationId: missao.id }), /já existe uma tentativa/);
+    assert.equal(t.chamadas(), 1);
+  });
+
+  for (const opcao of ["aceito", "recibo-trocado", "timeout"] as const) it(`não declara envio em ${opcao}`, async () => {
+    const t = await preparar(opcao);
+    await t.grant();
+    const missao = await t.criar();
+    const r = t.r();
+    assert.equal((await t.processar(r))[0]?.estado, "waiting_approval");
+    const p = await t.c.motor(t.u, async m => (await m.approvals.pending(t.u))[0]!);
+    await t.c.motor(t.u, m => m.approve(p.id, { id: t.u, kind: "user", strongAuth: true }, p.payloadHash));
+    const [fim] = await t.processar(r);
+    assert.equal(fim?.desfecho?.tipo, "nao_sei");
+    assert.equal(await estadoWhatsApp(banco.db, t.u, missao.id), opcao === "timeout" ? "incerto" : "aceito");
+    assert.equal(t.chamadas(), 1);
+    await t.processar(r);
+    assert.equal(t.chamadas(), 1);
+  });
+
+  it("bloqueia fora de homologação, destinatário avulso, revogação e mudança do contato", async () => {
+    const t = await preparar();
+    await t.grant();
+    await t.criar("producao");
+    const emProducao = t.r();
+    assert.equal((await t.processar(emProducao))[0]?.estado, "blocked");
+    assert.equal(emProducao.chamadas(), 0);
+    await t.criar();
+    await t.processar(t.r("+15550100000"));
+    assert.equal((await t.c.motor(t.u, m => m.approvals.pending(t.u))).length, 0);
+    await t.criar();
+    const r = t.r();
+    await t.processar(r);
+    const p = await t.c.motor(t.u, async m => (await m.approvals.pending(t.u))[0]!);
+    await t.c.motor(t.u, m => m.approve(p.id, { id: t.u, kind: "user", strongAuth: true }, p.payloadHash));
+    t.piloto.destinos[0]!.e164 = "+14440100000"; // mesmo final, mesmo alias; outro número
+    await t.processar(r);
+    assert.equal(t.chamadas(), 0);
+    await t.c.motor(t.u, m => m.consent.revokePurpose(t.u, FINALIDADE_WHATSAPP));
+    await t.criar();
+    const semConsentimento = t.r();
+    assert.equal((await t.processar(semConsentimento))[0]?.estado, "blocked");
+    assert.equal(semConsentimento.chamadas(), 0);
   });
 });
