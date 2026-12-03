@@ -172,6 +172,15 @@
           <p class="ajuda">O que o agente pode usar fora daqui. Ele só faz o que cada conexão permite, e o que é sensível passa por você.</p>
           <p id="aviso-conexao" class="estado" role="status" hidden></p>
           <ul id="conexoes" class="lista"></ul>
+          <div id="wa-piloto" hidden>
+            <h4>WhatsApp de homologação</h4>
+            <p class="ajuda">Permita por 24 horas o uso de contatos e comunicações para responder a um único contato de teste. O contato precisa enviar ATIVAR PILOTO para a linha de teste. Toda mensagem requer sua aprovação. Para revogar, use o botão abaixo ou envie PARAR PILOTO pelo contato.</p>
+            <div class="acoes">
+              <button id="wa-autoridade" class="botao" type="button">Permitir piloto</button>
+              <button id="wa-checar" class="botao discreto" type="button">Atualizar comprovantes</button>
+            </div>
+            <p id="wa-status" role="status"></p>
+          </div>
         </section>
 
         <section aria-labelledby="t-autorizacoes">

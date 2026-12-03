@@ -13,7 +13,8 @@
 
 import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
 import { type Database, type OpcoesMotor, Sessoes, alterarIdentidadeDigital, comoUsuario, contestacoes, lerIdentidadeDigital, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
-import { temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
+import { WEBHOOK_META_PILOTO } from "./whatsapp-meta.ts";
+import { configurarAutoridadeWhatsApp, recibosWhatsApp, temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
 import { gerarPreviaVoz, type ConfigVozDigital } from "./voz-digital.ts";
 import { lerMudancaIdentidade } from "./identidade-digital.ts";
 import { contexto } from "./contexto.ts";
@@ -38,6 +39,7 @@ export interface Pedido {
   path: string;
   headers: Record<string, string | undefined>;
   body: string;
+  rawBody?: Uint8Array;
 }
 
 export interface Resposta {
@@ -49,6 +51,7 @@ export interface Resposta {
 export interface ConfigApi extends ConfigPasskey {
   vozDigital?: ConfigVozDigital;
   whatsappPiloto?: WhatsAppPiloto;
+  webhookWhatsApp?: (p: Pedido) => Promise<Resposta>;
   motor?: Omit<OpcoesMotor, "clock">;
   /** Integrações com o Google. Sem isto, o app mostra que o servidor não tem integrações ligadas. */
   google?: { cliente: ClienteOAuth; cofre: Cofre; fetch?: typeof fetch };
@@ -128,6 +131,11 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     // Saúde, prontidão e métricas (M5): sem sessão; as métricas têm token próprio.
     const saude = await rotaDeSaude(db, { ...(cfg.tokenMetricas ? { tokenMetricas: cfg.tokenMetricas } : {}), versao: cfg.versao ?? null }, clock, p.method, caminho ?? "", p.headers.authorization);
     if (saude) return saude;
+    if (caminho === WEBHOOK_META_PILOTO) {
+      if (!cfg.webhookWhatsApp) return erro(404, "rota", "não existe");
+      try { return await cfg.webhookWhatsApp(p); }
+      catch { return erro(503, "webhook_indisponivel", "tente novamente"); }
+    }
     // Eventos de sistemas externos: autenticados pela assinatura da fonte, não pela sessão nem pela origem.
     if (p.method === "POST" && (caminho ?? "").startsWith(ROTA_EVENTOS_EXTERNOS) && cfg.eventosExternos?.length) {
       const l = limite.tentar("eventos_externos", limites.entrada);
@@ -224,9 +232,28 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           const conectadas = await tx.query<{ integracao: string; conectada_em: unknown }>("select integracao, conectada_em from obedient.connections where user_id = $1", [s.userId]);
           const painel = await montarPainel(c.motor, c.memoria, c.missoes, await contestacoes(tx, s.userId), await lerIdentificacao(tx, s.userId), s.userId, s.strongAuth, clock.now());
           const whatsappPiloto = !!cfg.whatsappPiloto && await temWhatsApp(c.motor, cfg.whatsappPiloto, s.userId, clock.now(), "obedient");
-          return { ...painel, whatsappPiloto, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
+          const whatsappConfiguravel = cfg.whatsappPiloto?.titular === s.userId;
+          const recibos = whatsappConfiguravel ? await recibosWhatsApp(tx, s.userId, painel.missoes.map(m => m.id)) : {};
+          return { ...painel, whatsappPiloto, whatsappConfiguravel, recibosWhatsApp: recibos, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
+
+    if (p.method === "POST" && caminho === "/api/whatsapp-piloto/autoridade") {
+      if (cfg.whatsappPiloto?.titular !== s.userId) return erro(404, "rota", "não existe");
+      const mudanca = comCorpo(p);
+      if (!mudanca || typeof mudanca !== "object" || Object.keys(mudanca).length !== 1 || !("ligar" in mudanca) || typeof mudanca.ligar !== "boolean")
+        return erro(400, "whatsapp", "escolha se quer ativar ou revogar o piloto");
+      const ligar = mudanca.ligar;
+      const ok = await comoUsuario(db, s.userId, async tx => {
+        const m = motorNaTransacao(tx, opcoesMotor);
+        // Serializa ativação e revogação para não acumular grants concorrentes.
+        await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`whatsapp-piloto:${s.userId}`]);
+        if (ligar && await m.stop.blockingScope(s.userId)) return false;
+        await configurarAutoridadeWhatsApp(m, s.userId, ligar, clock.now());
+        return true;
+      });
+      return ok ? json(200, { ligado: ligar }) : erro(409, "parada", "o OBEDIENT está parado");
+    }
 
     // Separada do painel para a foto nunca entrar na cópia offline ou na fila do aparelho.
     if (p.method === "GET" && caminho === "/api/identidade-digital") {

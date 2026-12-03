@@ -115,6 +115,8 @@ function avisoDeConexao(/** @type {Op[]} */ pendentes) {
 
 async function render() {
   if (!painel) return;
+  $("wa-piloto").hidden = !online || !painel.whatsappConfiguravel;
+  $("wa-autoridade").textContent = painel.whatsappPiloto ? "Revogar piloto" : "Permitir piloto por 24 horas";
   const ops = await armazem.all();
   const pendentes = ops.filter((o) => o.estado === "pendente");
   const daProposta = (/** @type {string} */ id) => ops.filter((o) => "propostaId" in o.acao && o.acao.propostaId === id).sort((a, b) => b.criadaEm - a.criadaEm)[0];
@@ -211,7 +213,9 @@ function renderMissoes(ops) {
       );
     }
     if (m.verificacao) filhos.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
-    if (m.desfecho) filhos.push(el("p", { classe: m.desfecho.tipo === "feito" ? "estado bom" : "estado", texto: m.desfecho.explicacao }));
+    const recibo = painel.recibosWhatsApp?.[m.id];
+    if (typeof recibo === "string") filhos.push(el("p", { classe: "estado", texto: recibo }));
+    else if (m.desfecho) filhos.push(el("p", { classe: m.desfecho.tipo === "feito" ? "estado bom" : "estado", texto: m.desfecho.explicacao }));
     if (mexendo.has(m.id)) filhos.push(el("p", { classe: "estado", texto: "Enviando…" }));
     else if (!["completed", "failed", "cancelled"].includes(m.estado)) {
       /** @type {Node[]} */
@@ -566,6 +570,22 @@ async function sair() {
 
 $("b-entrar").addEventListener("click", entrar);
 $("f-convite").addEventListener("submit", convite);
+$("wa-autoridade").addEventListener("click", async () => {
+  const b = /** @type {HTMLButtonElement} */ ($("wa-autoridade"));
+  if (!online || !painel?.whatsappConfiguravel || b.disabled) return;
+  const ligar = !painel.whatsappPiloto;
+  b.disabled = true;
+  const status = $("wa-status");
+  try {
+    const r = await enviarJson("/api/whatsapp-piloto/autoridade", { ligar });
+    if (r.status !== 200) throw new Error();
+    await atualizar();
+    status.textContent = ligar ? "Piloto permitido. Aprove cada mensagem no cartão." : "Piloto revogado.";
+  } catch {
+    status.textContent = "Não foi possível confirmar. Atualize o painel para conferir.";
+  } finally { b.disabled = false; }
+});
+$("wa-checar").addEventListener("click", () => { void atualizar(); });
 $("b-sair").addEventListener("click", sair);
 $("f-missao").addEventListener("submit", (ev) => {
   ev.preventDefault();
