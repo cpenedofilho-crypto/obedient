@@ -13,6 +13,7 @@
 
 import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
 import { type Database, type OpcoesMotor, Sessoes, alterarIdentidadeDigital, comoUsuario, contestacoes, lerIdentidadeDigital, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
+import { temWhatsApp, type WhatsAppPiloto } from "./whatsapp-piloto.ts";
 import { gerarPreviaVoz, type ConfigVozDigital } from "./voz-digital.ts";
 import { lerMudancaIdentidade } from "./identidade-digital.ts";
 import { contexto } from "./contexto.ts";
@@ -47,6 +48,7 @@ export interface Resposta {
 
 export interface ConfigApi extends ConfigPasskey {
   vozDigital?: ConfigVozDigital;
+  whatsappPiloto?: WhatsAppPiloto;
   motor?: Omit<OpcoesMotor, "clock">;
   /** Integrações com o Google. Sem isto, o app mostra que o servidor não tem integrações ligadas. */
   google?: { cliente: ClienteOAuth; cofre: Cofre; fetch?: typeof fetch };
@@ -221,7 +223,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           const c = contexto(tx, opcoesMotor, clock);
           const conectadas = await tx.query<{ integracao: string; conectada_em: unknown }>("select integracao, conectada_em from obedient.connections where user_id = $1", [s.userId]);
           const painel = await montarPainel(c.motor, c.memoria, c.missoes, await contestacoes(tx, s.userId), await lerIdentificacao(tx, s.userId), s.userId, s.strongAuth, clock.now());
-          return { ...painel, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
+          const whatsappPiloto = !!cfg.whatsappPiloto && await temWhatsApp(c.motor, cfg.whatsappPiloto, s.userId, clock.now(), "obedient");
+          return { ...painel, whatsappPiloto, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
 

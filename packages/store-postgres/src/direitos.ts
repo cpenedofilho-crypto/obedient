@@ -99,6 +99,7 @@ export async function apagarMeusDados(tx: Executor, audit: AuditTrail, userId: s
   const { rows } = await tx.query<{ r: ResultadoApagar }>("select obedient.apagar_meus_dados($1) as r", [clock.now()]);
   const r = rows[0]!.r;
   await excluirIdentidadeDigital(tx, userId);
+  await tx.query("delete from obedient.whatsapp_pilot_dispatches where user_id = $1", [userId]);
   await audit.record({
     userId,
     actor: `user:${userId}`,

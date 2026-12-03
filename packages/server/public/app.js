@@ -252,10 +252,11 @@ function renderMissoes(ops) {
   const escolhido = usar.value;
   usar.replaceChildren(
     el("option", { texto: "Tudo o que está conectado", atributos: { value: "" } }),
+    ...(painel.whatsappPiloto ? [el("option", { texto: "WhatsApp (homologação)", atributos: { value: "whatsapp_piloto" } })] : []),
     ...(painel.conexoes ?? []).filter((/** @type {any} */ c) => c.conectada).map((/** @type {any} */ c) => el("option", { texto: `Só ${c.nome}`, atributos: { value: c.id } })),
   );
   if ([...usar.options].some((o) => o.value === escolhido)) usar.value = escolhido;
-  /** @type {HTMLInputElement} */ ($("m-conferir")).disabled = !usar.value;
+  /** @type {HTMLInputElement} */ ($("m-conferir")).disabled = !usar.value || usar.value === "whatsapp_piloto";
 
   const campo = /** @type {HTMLInputElement} */ ($("i-texto"));
   if (document.activeElement !== campo) campo.value = painel.identificacao ?? "";
@@ -574,13 +575,16 @@ $("f-missao").addEventListener("submit", (ev) => {
   const teto = Number(/** @type {HTMLSelectElement} */ ($("m-teto")).value);
   const usar = /** @type {HTMLSelectElement} */ ($("m-usar")).value;
   const dias = Number(/** @type {HTMLSelectElement} */ ($("m-prazo")).value);
-  /** @type {{ ferramentas?: string[]; prazoFinalEm?: string }} */
+  /** @type {{ ferramentas?: string[]; prazoFinalEm?: string; ambientes?: string[] }} */
   const mandato = {};
-  if (usar) mandato.ferramentas = [`${usar}/*`];
+  if (usar === "whatsapp_piloto") {
+    mandato.ferramentas = ["whatsapp_piloto/whatsapp_piloto.enviar"];
+    mandato.ambientes = ["homologacao"];
+  } else if (usar) mandato.ferramentas = [`${usar}/*`];
   if (dias) mandato.prazoFinalEm = new Date(Date.now() + dias * 24 * 3_600_000).toISOString();
   // Critério de conclusão (M3): conferido pelo registro de passos, não pelo que o agente disser.
-  const conferir = usar && /** @type {HTMLInputElement} */ ($("m-conferir")).checked;
-  const planejar = /** @type {HTMLInputElement} */ ($("m-planejar")).checked;
+  const conferir = usar && usar !== "whatsapp_piloto" && /** @type {HTMLInputElement} */ ($("m-conferir")).checked;
+  const planejar = usar !== "whatsapp_piloto" && /** @type {HTMLInputElement} */ ($("m-planejar")).checked;
   campo.value = "";
   void agir({
     tipo: "criar_missao",
@@ -593,7 +597,8 @@ $("f-missao").addEventListener("submit", (ev) => {
 });
 $("m-usar").addEventListener("change", () => {
   const conferir = /** @type {HTMLInputElement} */ ($("m-conferir"));
-  conferir.disabled = !(/** @type {HTMLSelectElement} */ ($("m-usar")).value);
+  const valor = /** @type {HTMLSelectElement} */ ($("m-usar")).value;
+  conferir.disabled = !valor || valor === "whatsapp_piloto";
   if (conferir.disabled) conferir.checked = false;
 });
 $("f-identificacao").addEventListener("submit", (ev) => {

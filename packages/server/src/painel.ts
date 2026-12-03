@@ -171,14 +171,24 @@ export function escopoParaPessoa(capacidade: string, sistema: string | null, nom
 }
 
 
+function detalhesDaProposta(p: Proposal): CartaoPedido["detalhes"] {
+  const a = p.payload.args;
+  if (p.payload.systemId === "whatsapp_piloto" && p.payload.tool === "whatsapp_piloto.enviar" &&
+      ["destino_confirmado", "texto", "identificacao", "aviso_ia"].every(k => typeof a[k] === "string")) {
+    // Mostra integralmente o texto aprovado, inclusive a indicação de IA; não mostra o vínculo interno.
+    return [["Destinatário", "destino_confirmado"], ["Mensagem", "texto"], ["Assinatura", "identificacao"], ["Aviso", "aviso_ia"]]
+      .map(([campo, chave]) => ({ campo: campo!, valor: String(a[chave!]) }));
+  }
+  return Object.keys(a).sort().slice(0, 8).map(k => ({ campo: k, valor: curto(a[k]) }));
+}
+
 function cartao(p: Proposal): CartaoPedido {
-  const chaves = Object.keys(p.payload.args).sort();
   return {
     id: p.id,
     agente: agenteDe(p.requestedBy),
     sistema: p.payload.systemId,
     acao: p.payload.tool,
-    detalhes: chaves.slice(0, 8).map((k) => ({ campo: k, valor: curto(p.payload.args[k]) })),
+    detalhes: detalhesDaProposta(p),
     motivo: motivoParaPessoa(p.reason),
     criadoEm: p.createdAt.toISOString(),
     venceEm: p.expiresAt.toISOString(),

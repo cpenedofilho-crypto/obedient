@@ -14,6 +14,7 @@ import { AutenticadorDeTeste } from "./autenticador-de-teste.ts";
 import { COOKIE, criarApi, lerCookie, type Pedido } from "./api.ts";
 import { arquivoEstatico, servidorHttp } from "./http.ts";
 import { Passkeys } from "./passkeys.ts";
+import { ENVIAR_WHATSAPP, FINALIDADE_WHATSAPP, SISTEMA_WHATSAPP } from "./whatsapp-piloto.ts";
 import { processarMissoes } from "./processador.ts";
 import { Cofre, lerChaves } from "@obedient/integrations";
 import { GoogleFalso } from "../../integrations/src/google-falso.ts";
@@ -740,4 +741,24 @@ describe("piloto da voz digital", () => {
     assert.equal((await salvar("digital_self")).status, 200);
     assert.equal(corpo(await comVoz(get(rota, token))).ativa, false);
   });
+});
+
+it("painel oferece WhatsApp só ao titular com permissões, sem expor contatos", async () => {
+  const u = usuario("whats-painel");
+  const { token } = await cadastrar(u);
+  const { token: outro } = await cadastrar(usuario("whats-outra"));
+  const app = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN,
+    whatsappPiloto: { titular: u, remetente: "linha-ficticia", destinos: [{ id: "teste", nome: "Contato oculto", e164: "+15550100000" }],
+      gateway: { enviar: async () => assert.fail("painel nunca envia"), recibo: async () => assert.fail("painel nunca consulta gateway") } } }, clock);
+  assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, false);
+  await motorDe(u, async m => {
+    await m.grants.grant({ userId: u, agentId: "obedient", systemId: SISTEMA_WHATSAPP, capability: ENVIAR_WHATSAPP,
+      purpose: "Teste", limits: { maxRisk: "HIGH", autonomousUpTo: "LOW", maxAmount: null, amountField: null }, expiresAt: new Date(clock.now().getTime() + H) }, u);
+    for (const c of ["contacts", "comunicacoes"]) await m.consent.give(u, FINALIDADE_WHATSAPP, c);
+  });
+  const p = await app(get("/api/painel", token));
+  assert.equal(corpo(p).whatsappPiloto, true);
+  assert.doesNotMatch(p.body, /15550100000|Contato oculto/);
+  assert.equal(corpo(await api(get("/api/painel", token))).whatsappPiloto, false);
+  assert.equal(corpo(await app(get("/api/painel", outro))).whatsappPiloto, false);
 });
