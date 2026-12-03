@@ -331,19 +331,15 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     let envios = 0;
     const observar = (req: { url(): string }) => { if (req.url().endsWith("/api/acoes")) envios++; };
     p.on("request", observar);
-    await p.evaluate(() => {
-      class Local {
-        static async available(o: { processLocally: boolean }) { return o.processLocally ? "available" : "unavailable"; }
-        processLocally = false;
-        onresult?: (e: { results: { transcript: string }[][] }) => void;
-        start() {
-          if (!this.processLocally) throw new Error("Não pode enviar áudio à nuvem");
-          queueMicrotask(() => this.onresult?.({ results: [[{ transcript: "Conferir meus retornos de hoje" }]] }));
-        }
-        abort() {}
+    await p.evaluate(`Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: class {
+      static async available(o) { return o.processLocally ? "available" : "unavailable"; }
+      processLocally = false;
+      start() {
+        if (!this.processLocally) throw new Error("Não pode enviar áudio à nuvem");
+        queueMicrotask(() => this.onresult({ results: [[{ transcript: "Conferir meus retornos de hoje" }]] }));
       }
-      Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: Local });
-    });
+      abort() {}
+    } });`);
     await p.getByRole("button", { name: "Ditar no aparelho" }).click();
     await p.getByText("Ditado pronto. Revise o texto antes de pedir ao agente.").waitFor();
     assert.equal(await p.locator("#m-objetivo").inputValue(), "Conferir meus retornos de hoje");
