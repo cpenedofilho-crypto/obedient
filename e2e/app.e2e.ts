@@ -290,6 +290,43 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await expectRevogacao(() => dev.google.revogados.length > antes);
   });
 
+  it("Digital Self: cria retrato de uma foto, persiste no celular, volta ao original e apaga", async () => {
+    await p.locator("#d-modo").waitFor();
+    assert.equal(await p.locator("#d-modo").inputValue(), "original");
+    await p.getByLabel("Nome do avatar").fill("Ana Digital");
+    // PNG fictício criado no browser; nenhuma fotografia real é usada no teste.
+    const png = await p.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 24;
+      const ctx = c.getContext("2d")!;
+      ctx.fillStyle = "#c39975";
+      ctx.fillRect(0, 0, 24, 24);
+      return c.toDataURL().split(",")[1]!;
+    });
+    await p.locator("#d-foto").setInputFiles({ name: "retrato-teste.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await p.getByRole("img", { name: "Prévia do retrato estilizado" }).waitFor();
+    await p.getByRole("button", { name: "Salvar identidade" }).click();
+    await p.getByText("Autorize o uso do retrato para salvar.").waitFor();
+    await p.locator("#d-consentimento").check();
+    await p.getByRole("button", { name: "Salvar identidade" }).click();
+    await p.getByText("Identidade salva.", { exact: true }).waitFor();
+    await p.getByRole("link", { name: "Ana Digital · Digital Self", exact: true }).waitFor();
+    await p.goto(dev.url + "/#inicio-obedient");
+    await p.locator("#d-nome-ativo").filter({ hasText: "Ana Digital · Digital Self" }).waitFor();
+    await p.locator("#d-retrato").waitFor();
+    await p.getByRole("link", { name: "Configurar identidade" }).click();
+    await p.getByLabel("Modo de identidade").selectOption("original");
+    await p.getByRole("button", { name: "Salvar identidade" }).click();
+    await p.getByText("Identidade salva.", { exact: true }).waitFor();
+    await p.reload();
+    await p.getByRole("button", { name: "Excluir identidade digital" }).waitFor();
+    assert.equal(await p.getByLabel("Modo de identidade").inputValue(), "original");
+    p.once("dialog", dialog => void dialog.accept());
+    await p.getByRole("button", { name: "Excluir identidade digital" }).click();
+    await p.getByText("Identidade digital excluída.").waitFor();
+    assert.equal(await p.getByLabel("Nome do avatar").inputValue(), "");
+  });
+
   it("apagar o que o OBEDIENT sabe: confirmação, um passo, e o painel mostra o resultado", async () => {
     await p.getByRole("button", { name: "Apagar o que o OBEDIENT sabe sobre mim" }).click();
     await p.getByText("Não dá para desfazer.", { exact: false }).waitFor();

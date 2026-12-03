@@ -9,6 +9,7 @@ import { type AuditTrail, CONSTITUTION_VERSION } from "@obedient/ethics-engine";
 import { type CategoriaDeAprendizado, type Licao, Memoria, type MemoryStore } from "@obedient/memory";
 import type { EthicsEngine } from "@obedient/ethics-engine";
 import type { Executor } from "./db.ts";
+import { excluirIdentidadeDigital } from "./identidade-digital.ts";
 
 interface LinhaMemoria {
   id: string;
@@ -97,6 +98,7 @@ export interface ResultadoApagar {
 export async function apagarMeusDados(tx: Executor, audit: AuditTrail, userId: string, clock: Clock = systemClock): Promise<ResultadoApagar> {
   const { rows } = await tx.query<{ r: ResultadoApagar }>("select obedient.apagar_meus_dados($1) as r", [clock.now()]);
   const r = rows[0]!.r;
+  await excluirIdentidadeDigital(tx, userId);
   await audit.record({
     userId,
     actor: `user:${userId}`,
