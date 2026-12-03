@@ -148,6 +148,7 @@ async function salvar(mudanca) {
     const p = await r.json();
     if (v !== versao) return;
     mostrarPerfil(p);
+    document.dispatchEvent(new Event("obedient:identidade-salva"));
     status.textContent = mudanca.acao === "excluir" ? "Identidade digital excluída." :
       mudanca.acao === "remover_foto" ? "Retrato removido." : "Identidade salva.";
   } catch {
