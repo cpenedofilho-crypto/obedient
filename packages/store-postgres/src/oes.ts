@@ -23,12 +23,11 @@ const taxa = (numerador: number, denominador: number): TaxaOes => ({
 });
 
 // Só uma linha por missão. Usa created_at (registro no outbox, indexado), não datas fornecidas pelo modelo.
+// Os IDs da missão e do evento são texto; compara sem converter ou alterar o valor.
 // Não retorna identificadores, texto da missão, detalhes da evidência ou payload bruto.
 const CONSULTA = `
 with terminais as (
   select distinct on (entity_id) user_id, entity_id, type,
-         case when entity_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-           then entity_id::uuid end as mission_id,
          payload->>'desfecho' as desfecho, payload->>'tentativa' as tentativa, created_at
   from obedient.events
   where user_id = obedient.current_user_id()
@@ -43,7 +42,7 @@ with terminais as (
            where t.type = 'mission.completed' and t.desfecho = 'feito'
              and exists (
                select 1 from obedient.mission_evidence e
-               where e.user_id = t.user_id and e.mission_id = t.mission_id
+               where e.user_id = t.user_id and e.mission_id = t.entity_id
                  and e.tentativa::text = t.tentativa and e.criado_em <= t.created_at
                  and e.ok and nullif(trim(e.referencia), '') is not null
                  and e.tipo in ('ferramenta_ok','resultado_conforme','plano_completo','pull_request')
