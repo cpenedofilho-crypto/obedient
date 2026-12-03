@@ -13,7 +13,7 @@ import { copiaDoPainel, armazemIdb } from "./armazem-idb.js";
 import { ArmazemEmMemoria, Fila } from "./fila.js";
 import { criar, temPasskey, usar } from "./passkey.js";
 
-import { carregarVoz, limparVoz } from "./voz-digital.js";
+import { carregarVoz, limparVoz, ouvirReciboWhatsApp } from "./voz-digital.js";
 import { carregarIdentidade, limparIdentidade } from "./identidade-digital.js";
 
 /** @typedef {import("./fila.js").Op} Op */
@@ -214,7 +214,10 @@ function renderMissoes(ops) {
     }
     if (m.verificacao) filhos.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
     const recibo = painel.recibosWhatsApp?.[m.id];
-    if (typeof recibo === "string") filhos.push(el("p", { classe: "estado", texto: recibo }));
+    if (typeof recibo === "string") {
+      filhos.push(el("p", { classe: "estado", texto: recibo }));
+      if (online && painel.vozDoReciboDisponivel) filhos.push(botao("Ouvir comprovante", () => ouvirReciboWhatsApp(m.id), "botao discreto"));
+    }
     else if (m.desfecho) filhos.push(el("p", { classe: m.desfecho.tipo === "feito" ? "estado bom" : "estado", texto: m.desfecho.explicacao }));
     if (mexendo.has(m.id)) filhos.push(el("p", { classe: "estado", texto: "Enviando…" }));
     else if (!["completed", "failed", "cancelled"].includes(m.estado)) {

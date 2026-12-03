@@ -20,3 +20,7 @@ O conector usa o [endpoint oficial de texto](https://www.postman.com/meta/whatsa
 5. Para desligar, remover a flag e revogar o token de teste na Meta; manter a tabela para auditoria, ou excluir pelo fluxo autorizado. O banco guarda HMACs, consentimento do piloto, datas e estados, nunca corpos dos webhooks, números ou credenciais.
 
 Validação desta fatia usa HTTP da Meta simulado, webhook assinado com segredo fictício e banco de teste. Ainda é necessário validar a configuração real e o recebimento de status nessa conta de teste. Confirmação por voz é uma entrega separada.
+
+## Comprovante em áudio
+
+No cartão da missão, **Ouvir comprovante** pede ao servidor o estado mais recente da própria missão. Disponível só para o titular configurado com voz ativa no Digital Self. A resposta em áudio diferencia aceite, envio, entrega e ausência de confirmação. O servidor escolhe uma frase fixa e usa o mesmo adaptador ElevenLabs da prévia: não envia nome, número, texto de chat, descrição da missão, IDs nem permite que o navegador forneça a frase. O áudio não é guardado no app ou no servidor. A leitura só ocorre por toque, com limite de 3 gerações por minuto e 20 por janela de 24h por titular e processo; sempre há o comprovante em texto. Ouvir não envia nem repete mensagem. Sem ElevenLabs, não há reprodução nesse piloto.

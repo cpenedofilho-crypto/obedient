@@ -349,6 +349,44 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     p.off("request", observar);
   });
 
+  it("abre o comprovante em áudio da missão sem mandar novo WhatsApp", async () => {
+    let id = "";
+    let pedidos = 0;
+    const painel = "**/api/painel";
+    const voz = "**/api/voz-digital";
+    const recibo = "**/api/voz-digital/recibo";
+    await p.route(painel, async r => {
+      const resposta = await r.fetch();
+      const d = await resposta.json();
+      id = d.missoes[0]?.id;
+      await r.fulfill({ response: resposta, json: { ...d, vozDoReciboDisponivel: true,
+        recibosWhatsApp: { [id]: "O WhatsApp confirmou a entrega da mensagem." } } });
+    });
+    await p.route(voz, r => r.fulfill({ json: { nome: "Voz de teste", ativa: true, disponivel: true, vinculo: "sessao-ficticia" } }));
+    await p.route(recibo, async r => {
+      const req = r.request();
+      assert.equal(req.method(), "POST");
+      assert.equal(req.headers()["x-obedient-voz"], "sessao-ficticia");
+      assert.deepEqual(req.postDataJSON(), { missaoId: id });
+      pedidos++;
+      await r.fulfill({ json: { mp3: "SUQz" } });
+    });
+    try {
+      await p.reload();
+      await p.getByRole("button", { name: "Desativar voz do Digital Self" }).waitFor();
+      await p.getByRole("button", { name: "Ouvir comprovante" }).click();
+      await p.getByText("Comprovante em áudio pronto. Use o controle de reprodução.").waitFor();
+      const audio = p.locator("#voz-recibo-audio");
+      assert.equal(await audio.getAttribute("src"), "data:audio/mpeg;base64,SUQz");
+      assert.equal(pedidos, 1);
+    } finally {
+      await p.unroute(painel);
+      await p.unroute(voz);
+      await p.unroute(recibo);
+      await p.reload();
+    }
+  });
+
   it("apagar o que o OBEDIENT sabe: confirmação, um passo, e o painel mostra o resultado", async () => {
     await p.getByRole("button", { name: "Apagar o que o OBEDIENT sabe sobre mim" }).click();
     await p.getByText("Não dá para desfazer.", { exact: false }).waitFor();
