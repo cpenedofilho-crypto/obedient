@@ -3,10 +3,25 @@
 export type ConsultaIga = "motor.minha_carteira" | "motor.minha_agenda";
 
 const COMANDOS: ReadonlyMap<string, ConsultaIga> = new Map([
+  ["minha carteira", "motor.minha_carteira"],
+  ["minha carteira de clientes", "motor.minha_carteira"],
+  ["meus contatos", "motor.minha_carteira"],
+  ["meus leads de hoje", "motor.minha_carteira"],
+  ["quais sao os leads de hoje", "motor.minha_carteira"],
+  ["quem eu tenho para atender hoje", "motor.minha_carteira"],
+  ["quem eu tenho pra atender hoje", "motor.minha_carteira"],
+  ["quem tenho que atender hoje", "motor.minha_carteira"],
+  ["quem devo atender hoje", "motor.minha_carteira"],
   ["meus leads", "motor.minha_carteira"],
   ["quais sao meus leads", "motor.minha_carteira"],
   ["quais leads eu preciso atender", "motor.minha_carteira"],
   ["quem eu preciso atender hoje", "motor.minha_carteira"],
+  ["minha agenda de hoje", "motor.minha_agenda"],
+  ["o que eu tenho hoje", "motor.minha_agenda"],
+  ["o que eu tenho para hoje", "motor.minha_agenda"],
+  ["o que eu tenho pra hoje", "motor.minha_agenda"],
+  ["meus retornos de hoje", "motor.minha_agenda"],
+  ["quais retornos tenho hoje", "motor.minha_agenda"],
   ["minha agenda", "motor.minha_agenda"],
   ["o que tenho para hoje", "motor.minha_agenda"],
   ["quais sao meus retornos de hoje", "motor.minha_agenda"],
@@ -17,7 +32,9 @@ export function identificarConsultaIga(transcricao: string): ConsultaIga | null 
   if (transcricao.length > 160) return null;
   const frase = transcricao.normalize("NFD").replace(/\p{M}/gu, "")
     .toLowerCase().trim().replace(/[?.!]+$/, "").trim().replace(/\s+/g, " ");
-  return COMANDOS.get(frase) ?? null;
+  const consulta = frase.replace(/^(?:quero saber|me mostra|me mostre|pode me mostrar)\s+/, "")
+    .replace(/,?\s+por favor$/, "");
+  return COMANDOS.get(consulta) ?? null;
 }
 
 /**

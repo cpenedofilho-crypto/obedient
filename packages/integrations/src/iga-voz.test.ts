@@ -38,3 +38,17 @@ test("não disfarça recusa do Motor como consulta bem-sucedida", async () => {
     consultar: async () => { throw new Error("acesso negado"); },
   }), /acesso negado/);
 });
+
+test("reconhece perguntas naturais sem depender da palavra leads", () => {
+  for (const frase of ["Quem eu tenho para atender hoje?", "Quem eu tenho pra atender hoje?", "Me mostra minha carteira, por favor.", "Quero saber quais são os leads de hoje."]) {
+    assert.equal(identificarConsultaIga(frase), "motor.minha_carteira");
+  }
+  for (const frase of ["O que eu tenho para hoje?", "Pode me mostrar minha agenda de hoje?", "Quais retornos tenho hoje?"]) {
+    assert.equal(identificarConsultaIga(frase), "motor.minha_agenda");
+  }
+});
+test("mantém ambiguidades e pedidos mistos fora das consultas", () => {
+  for (const frase of ["Quero saber quais são os líderes de hoje", "Me mostra minha carteira e manda um WhatsApp", "Não mostre minha agenda", "Me mostre a agenda da Natália"]) {
+    assert.equal(identificarConsultaIga(frase), null);
+  }
+});
