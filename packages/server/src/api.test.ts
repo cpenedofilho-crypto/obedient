@@ -762,3 +762,20 @@ it("painel oferece WhatsApp só ao titular com permissões, sem expor contatos",
   assert.equal(corpo(await api(get("/api/painel", token))).whatsappPiloto, false);
   assert.equal(corpo(await app(get("/api/painel", outro))).whatsappPiloto, false);
 });
+
+it("titular ativa e revoga autoridade de WhatsApp pelo app, sem conceder a outras sessões", async () => {
+  const titular = usuario("whats-titular");
+  const { token } = await cadastrar(titular);
+  const { token: outro } = await cadastrar(usuario("whats-sem-permissao"));
+  const app = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN,
+    whatsappPiloto: { titular, remetente: "teste", destinos: [{ id: "teste", nome: "Fixture", e164: "+15550100000" }],
+      gateway: { enviar: async () => assert.fail("ativar não envia"), recibo: async () => null } } }, clock);
+  const rota = "/api/whatsapp-piloto/autoridade";
+  assert.equal((await app(post(rota, { ligar: true }, outro))).status, 404);
+  assert.equal((await app(post(rota, { ligar: true }, token, { origin: "https://fora.test" }))).status, 403);
+  assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, false);
+  assert.equal((await app(post(rota, { ligar: true }, token))).status, 200);
+  assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, true);
+  assert.equal((await app(post(rota, { ligar: false }, token))).status, 200);
+  assert.equal(corpo(await app(get("/api/painel", token))).whatsappPiloto, false);
+});

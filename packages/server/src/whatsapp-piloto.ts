@@ -42,6 +42,19 @@ export async function temWhatsApp(motor: EthicsEngine, piloto: WhatsAppPiloto, u
 
 const destinoValido = (d: Destino) => CODIGO.test(d.id) && TEXTO.test(d.nome) && d.nome.length <= 60 && TELEFONE.test(d.e164);
 
+export async function configurarAutoridadeWhatsApp(motor: EthicsEngine, userId: string, ligar: boolean, agora: Date) {
+  for (const g of await motor.grants.list(userId)) {
+    if (g.systemId === SISTEMA_WHATSAPP && g.agentId === AGENTE && !g.revokedAt) await motor.grants.revoke(g.id, userId);
+  }
+  await motor.consent.revokePurpose(userId, FINALIDADE_WHATSAPP);
+  if (!ligar) return;
+  const expiresAt = new Date(agora.getTime() + 24 * 3600_000);
+  await motor.grants.grant({ userId, agentId: AGENTE, systemId: SISTEMA_WHATSAPP, capability: ENVIAR_WHATSAPP,
+    purpose: "Responder somente ao contato aprovado do WhatsApp de teste, com confirmação de cada mensagem.",
+    limits: { maxRisk: "HIGH", autonomousUpTo: "LOW", maxAmount: null, amountField: null }, expiresAt }, userId);
+  for (const categoria of DADOS) await motor.consent.give(userId, FINALIDADE_WHATSAPP, categoria, { expiresAt });
+}
+
 export function ferramentaWhatsApp(p: WhatsAppPiloto): ItemGovernado {
   const destinos = p.destinos.filter(destinoValido);
   return {
@@ -81,9 +94,18 @@ export function prepararWhatsApp(p: WhatsAppPiloto, args: Record<string, unknown
   return { destinatario: d.id, destino_confirmado: `${d.nome} · final ${d.e164.slice(-4)}`, vinculo: derivar(p, d), texto, identificacao, aviso_ia: AVISO_IA };
 }
 
+const ESTADO_COM_RECIBO = "case when message_key = webhook_key and webhook_status is not null then webhook_status else state end";
+
+export async function recibosWhatsApp(tx: import("@obedient/store-postgres").Executor, userId: string, ids: readonly string[]) {
+  if (!ids.length) return {};
+  const { rows } = await tx.query<{ mission_id: string; state: Estado }>(`select mission_id, ${ESTADO_COM_RECIBO} as state
+    from obedient.whatsapp_pilot_dispatches where user_id = $1 and mission_id = any($2::text[])`, [userId, ids]);
+  return Object.fromEntries(rows.map(r => [r.mission_id, desfechoWhatsApp(r.state).explicacao]));
+}
+
 export async function estadoWhatsApp(db: Database, userId: string, missionId: string): Promise<Estado | null> {
   return comoUsuario(db, userId, async tx => {
-    const r = await tx.query<{ state: Estado }>("select state from obedient.whatsapp_pilot_dispatches where user_id = $1 and mission_id = $2", [userId, missionId]);
+    const r = await tx.query<{ state: Estado }>(`select ${ESTADO_COM_RECIBO} as state from obedient.whatsapp_pilot_dispatches where user_id = $1 and mission_id = $2`, [userId, missionId]);
     return r.rows[0]?.state ?? null;
   });
 }
@@ -97,9 +119,10 @@ export function executorWhatsApp(p: WhatsAppPiloto, db: Database, userId: string
     if (sistema !== SISTEMA_WHATSAPP || ferramenta !== ENVIAR_WHATSAPP || p.titular !== userId || !d || !approvalId || !missionId ||
         !normal || Object.keys(args).length !== Object.keys(normal).length ||
         Object.entries(normal).some(([k, v]) => args[k] !== v)) throw new Error("WhatsApp: autorização ou destinatário mudou");
+    const idOperacao = createHash("sha256").update(`whatsapp-piloto:${userId}:${missionId}:${approvalId}`).digest("hex");
     const reserva = await comoUsuario(db, userId, tx => tx.query(
-      "insert into obedient.whatsapp_pilot_dispatches (user_id, mission_id, approval_id, state) values ($1,$2,$3,'reservado') on conflict do nothing returning mission_id",
-      [userId, missionId, approvalId],
+      "insert into obedient.whatsapp_pilot_dispatches (user_id, mission_id, approval_id, state, operation_key) values ($1,$2,$3,'reservado',$4) on conflict do nothing returning mission_id",
+      [userId, missionId, approvalId, idOperacao],
     ));
     if (!reserva.rows.length) throw new Error("WhatsApp: já existe uma tentativa nesta missão; não reenviar");
     const estado = async (e: Estado) => comoUsuario(db, userId, tx => tx.query(
@@ -107,7 +130,6 @@ export function executorWhatsApp(p: WhatsAppPiloto, db: Database, userId: string
       [userId, missionId, approvalId, e],
     ));
     if (!(await antesDoEfeito())) { await estado("falhou"); throw new Error("WhatsApp: missão ou autorização não está mais ativa"); }
-    const idOperacao = createHash("sha256").update(`whatsapp-piloto:${userId}:${missionId}:${approvalId}`).digest("hex");
     let idMensagem: string;
     try {
       const r = await p.gateway.enviar({ idOperacao, para: d.e164, texto: `${normal.texto}\n\n${normal.identificacao}\n${AVISO_IA}` });

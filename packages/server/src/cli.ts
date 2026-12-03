@@ -62,6 +62,8 @@ export const MODELO_PLANEJADOR = "claude-sonnet-5-5";
 import { fromPgPool, migrate } from "@obedient/store-postgres";
 import { agendarMissoes } from "./agendador.ts";
 import { executorDeMissoes } from "./executor.ts";
+import { configMetaPiloto, integrarMetaPiloto } from "./whatsapp-meta.ts";
+import type { WhatsAppPiloto } from "./whatsapp-piloto.ts";
 import { configurarVozDigital } from "./voz-digital.ts";
 import { criarApi } from "./api.ts";
 import { lerFontesExternas } from "./eventos-externos.ts";
@@ -79,7 +81,7 @@ import { ConexoesMcp, comOAuth } from "./mcp-oauth.ts";
 const ESFORCOS: readonly Esforco[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** O executor das missões, se o dono ligou. Erro de configuração para o servidor na subida, não depois. */
-function agente(db: ReturnType<typeof banco>["db"], conexoes: Conexoes | null, servidoresMcp: ServidorMcp[], conexoesMcp: ConexoesMcp | null) {
+function agente(db: ReturnType<typeof banco>["db"], conexoes: Conexoes | null, servidoresMcp: ServidorMcp[], conexoesMcp: ConexoesMcp | null, whatsappPiloto?: WhatsAppPiloto) {
   if (env("OBEDIENT_AGENTE") !== "ligado") {
     console.log("executor das missões desligado (OBEDIENT_AGENTE=ligado para ligar)");
     return;
@@ -110,6 +112,7 @@ function agente(db: ReturnType<typeof banco>["db"], conexoes: Conexoes | null, s
     log: (e) => console.log(JSON.stringify(e)),
     growthOs: growth ? { cliente: clienteGrowthOs(growth), usuarios: growth.usuarios } : null,
     deploys,
+    ...(whatsappPiloto ? { whatsappPiloto } : {}),
     novoModelo: () => new ModeloAnthropic({ cliente, modelo: teste.modelo, esforco, fallbacks }),
     novoModeloPlanejador: () => new ModeloAnthropic({ cliente, modelo: planejador.modelo, esforco, fallbacks }),
     centavosPorDolar,
@@ -240,7 +243,10 @@ async function main(argv: string[]) {
     const comOAuthDaPessoa = servidoresMcp.filter(comOAuth);
     if (comOAuthDaPessoa.length && !env("OBEDIENT_CHAVES_COFRE")) throw new Error("servidor MCP com oauth exige OBEDIENT_CHAVES_COFRE (a credencial da pessoa é guardada cifrada)");
     const conexoesMcp = comOAuthDaPessoa.length ? new ConexoesMcp(db, google?.cofre ?? new Cofre(lerChaves(env("OBEDIENT_CHAVES_COFRE"))), servidoresMcp, origin) : null;
-    agente(db, google ? new Conexoes(db, google.cofre, google.cliente, fetch, systemClock) : null, servidoresMcp, conexoesMcp);
+    const confWhatsApp = configMetaPiloto(process.env);
+    if (confWhatsApp && env("OBEDIENT_AGENTE") !== "ligado") throw new Error("O piloto de WhatsApp requer o executor ligado");
+    const meta = confWhatsApp ? integrarMetaPiloto(confWhatsApp, db, systemClock) : null;
+    agente(db, google ? new Conexoes(db, google.cofre, google.cliente, fetch, systemClock) : null, servidoresMcp, conexoesMcp, meta?.piloto);
     const tokenMetricas = env("OBEDIENT_METRICAS_TOKEN");
     if (!tokenMetricas) console.log("métricas desligadas (sem OBEDIENT_METRICAS_TOKEN): /metrics responde 404");
     const versao = versaoDoAmbiente();
@@ -250,7 +256,7 @@ async function main(argv: string[]) {
     for (const a of externos.avisos) console.log(`eventos externos: ${a}`);
     if (externos.fontes.length) console.log(`eventos externos ligados: ${externos.fontes.map((f) => f.fonte).join(", ")}`);
     const vozDigital = configurarVozDigital(process.env);
-    servidorHttp(criarApi(db, { ...(vozDigital ? { vozDigital } : {}), rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
+    servidorHttp(criarApi(db, { ...(meta ? { whatsappPiloto: meta.piloto, webhookWhatsApp: meta.webhook } : {}), ...(vozDigital ? { vozDigital } : {}), rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
     return;
   }
   throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");

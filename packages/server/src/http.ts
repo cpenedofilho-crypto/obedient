@@ -56,7 +56,7 @@ export async function arquivoEstatico(caminho: string, raiz = PUBLICO): Promise<
   }
 }
 
-async function lerCorpo(req: IncomingMessage): Promise<string | null> {
+async function lerCorpo(req: IncomingMessage): Promise<Buffer | null> {
   let total = 0;
   const partes: Buffer[] = [];
   for await (const c of req) {
@@ -64,7 +64,7 @@ async function lerCorpo(req: IncomingMessage): Promise<string | null> {
     if (total > MAX_CORPO) return null;
     partes.push(c as Buffer);
   }
-  return Buffer.concat(partes).toString("utf8");
+  return Buffer.concat(partes);
 }
 
 const ROTAS_DE_SAUDE = new Set(["/health", "/ready", "/metrics"]);
@@ -83,7 +83,7 @@ export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLI
         if (body === null) return enviar({ status: 413, headers: { "content-type": "application/json" }, body: '{"erro":"tamanho"}' });
         const headers: Record<string, string | undefined> = {};
         for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(", ") : v;
-        return enviar(await api({ method: req.method ?? "GET", path, headers, body }));
+        return enviar(await api({ method: req.method ?? "GET", path, headers, body: body.toString("utf8"), rawBody: body }));
       }
       if (req.method !== "GET" && req.method !== "HEAD") return enviar({ status: 405, headers: { "content-type": "text/plain" }, body: "método não aceito" });
       const r = await arquivoEstatico(path, raiz);
