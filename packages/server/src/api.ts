@@ -11,8 +11,9 @@
 //     banco. O usuário de tudo o que segue é o da sessão, nunca um campo do corpo;
 //   • tudo o que toca dado do usuário roda em comoUsuario(): a RLS é a segunda barreira.
 
-import { type Clock, ObedientError, systemClock } from "@obedient/core";
-import { type Database, type OpcoesMotor, Sessoes, comoUsuario, contestacoes, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
+import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
+import { type Database, type OpcoesMotor, Sessoes, alterarIdentidadeDigital, comoUsuario, contestacoes, lerIdentidadeDigital, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
+import { lerMudancaIdentidade } from "./identidade-digital.ts";
 import { contexto } from "./contexto.ts";
 import { type ClienteOAuth, type Cofre, Conexoes, INTEGRACOES, STATE_TTL_MS, concederAoConectar } from "@obedient/integrations";
 import { CONSTITUTION_VERSION } from "@obedient/ethics-engine";
@@ -221,6 +222,32 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           return { ...painel, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
+
+    // Separada do painel para a foto nunca entrar na cópia offline ou na fila do aparelho.
+    if (p.method === "GET" && caminho === "/api/identidade-digital") {
+      const perfil = await comoUsuario(db, s.userId, tx => lerIdentidadeDigital(tx, s.userId));
+      return json(200, { ...perfil, vinculo: sha256Hex(`identidade:${token}`) });
+    }
+
+    if (p.method === "POST" && caminho === "/api/identidade-digital") {
+      // Uma aba com o perfil da sessão anterior não pode gravar na conta recém-aberta.
+      if (p.headers["x-obedient-identidade"] !== sha256Hex(`identidade:${token}`))
+        return erro(409, "sessao_alterada", "reabra sua identidade antes de alterar");
+      const mudanca = lerMudancaIdentidade(comCorpo(p));
+      if (mudanca.acao === "salvar") {
+        const l = limite.tentar(`identidade:${s.userId}`, limites.acoes);
+        if (!l.ok) return devagar(l.tentarEmS);
+      }
+      const perfil = await comoUsuario(db, s.userId, async tx => {
+        await alterarIdentidadeDigital(tx, s.userId, mudanca, clock.now());
+        await motorNaTransacao(tx, opcoesMotor).audit.record({
+          userId: s.userId, actor: `user:${s.userId}`, event: "user.preference_changed",
+          outcome: "info", reasons: [`identidade_digital:${mudanca.acao}`], constitutionVersion: CONSTITUTION_VERSION,
+        });
+        return lerIdentidadeDigital(tx, s.userId);
+      });
+      return json(200, perfil);
+    }
 
     // Art. 13: tudo o que o OBEDIENT tem sobre a pessoa, num arquivo aberto (JSON).
     if (p.method === "GET" && caminho === "/api/meus-dados") {

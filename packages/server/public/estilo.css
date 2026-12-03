@@ -904,3 +904,15 @@ body:has(#tela-painel:not([hidden])) .conexao:not(:empty) { padding-top: max(12p
 @media (prefers-reduced-transparency: reduce) {
   .trilho, .menu-vidro, .mc-icone { background: #222333; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Digital Self: usa o mesmo espaço da marca e mantém o nome como texto acessível. */
+.digital-retrato { border-radius: 50%; width: min(100%, 9rem); height: auto; }
+.digital-previa { border-radius: 50%; width: 6rem; height: auto; }
+.digital-nome { max-width: 100%; overflow-wrap: anywhere; }
+.digital-campos { min-width: 0; }
+#d-foto { max-width: 100%; }
+#d-consentimento { width: 44px; height: 44px; vertical-align: middle; }
+#d-foto { min-height: 44px; }
+.digital-painel:not([hidden]) { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
+.digital-painel a { min-width: 0; overflow-wrap: anywhere; }
+.digital-retrato-painel { width: 3rem; height: 3rem; border-radius: 50%; }

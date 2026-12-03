@@ -13,6 +13,8 @@ import { copiaDoPainel, armazemIdb } from "./armazem-idb.js";
 import { ArmazemEmMemoria, Fila } from "./fila.js";
 import { criar, temPasskey, usar } from "./passkey.js";
 
+import { carregarIdentidade, limparIdentidade } from "./identidade-digital.js";
+
 /** @typedef {import("./fila.js").Op} Op */
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -505,9 +507,12 @@ async function atualizar() {
   }
   mostrar("painel");
   await render();
+  if (online) void carregarIdentidade();
+  else limparIdentidade();
 }
 
 function mostrarEntrada(/** @type {string} */ m = "") {
+  limparIdentidade();
   mostrar("entrada");
   $("erro-entrada").textContent = m;
   if (!temPasskey()) $("erro-entrada").textContent = "Este navegador não tem passkey. Use um navegador atualizado.";
@@ -542,6 +547,7 @@ async function convite(/** @type {SubmitEvent} */ ev) {
 }
 
 async function sair() {
+  limparIdentidade();
   await enviarJson("/api/sair").catch(() => {});
   await copiaDoPainel.apagar().catch(() => {});
   painel = null;
