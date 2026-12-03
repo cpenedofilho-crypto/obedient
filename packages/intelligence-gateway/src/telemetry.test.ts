@@ -13,18 +13,24 @@ test('successful completion records token usage without storing prompts', async 
   await completeSynthetic(config(telemetry), input, mock);
   const metrics = telemetry.snapshot();
   assert.equal(metrics.length, 1);
-  assert.equal(metrics[0].status, 'success');
-  assert.equal(metrics[0].inputTokens, 12);
-  assert.equal(metrics[0].outputTokens, 7);
-  assert.ok(metrics[0].latencyMs >= 0);
+  const [metric] = metrics;
+  assert.ok(metric, 'a successful completion must record a metric');
+  assert.equal(metric.status, 'success');
+  assert.equal(metric.inputTokens, 12);
+  assert.equal(metric.outputTokens, 7);
+  assert.ok(metric.latencyMs >= 0);
   assert.ok(!JSON.stringify(metrics).includes(input.prompt));
 });
 test('http errors are measured without response body', async () => {
   const telemetry = new GatewayTelemetry();
   const mock: typeof fetch = async () => new Response('private-body', { status: 429 });
   await assert.rejects(completeSynthetic(config(telemetry), input, mock), /429/);
-  assert.equal(telemetry.snapshot()[0].status, 'http_error');
-  assert.ok(!JSON.stringify(telemetry.snapshot()).includes('private-body'));
+  const metrics = telemetry.snapshot();
+  assert.equal(metrics.length, 1);
+  const [metric] = metrics;
+  assert.ok(metric, 'an HTTP error must record a metric');
+  assert.equal(metric.status, 'http_error');
+  assert.ok(!JSON.stringify(metrics).includes('private-body'));
 });
 test('invalid usage is unknown rather than zero', () => {
   assert.deepEqual(extractTokenUsage({ usage: { prompt_tokens: -1, completion_tokens: '20' } }), { inputTokens: null, outputTokens: null });
@@ -35,7 +41,9 @@ test('bounded telemetry evicts oldest events and defensive copies records', () =
   const item = { model: 'test', status: 'success' as const, latencyMs: 1, inputTokens: 1, outputTokens: 2 };
   telemetry.record(item);
   item.model = 'modified';
-  assert.equal(telemetry.snapshot()[0].model, 'test');
+  const [first] = telemetry.snapshot();
+  assert.ok(first, 'recording must leave a metric in the buffer');
+  assert.equal(first.model, 'test');
   telemetry.record({ ...item });
   assert.equal(telemetry.snapshot().length, 1);
   assert.throws(() => new GatewayTelemetry(-1), /capacity/);
