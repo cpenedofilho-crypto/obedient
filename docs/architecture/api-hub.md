@@ -19,3 +19,19 @@ O resultado sempre tem `executavel: false`. A fotografia da cota não é uma res
 autorizar efeitos concorrentes. Antes de conectar uma API real, implementar adaptador com contrato
 fixo de rede, passar pelo Ethics Engine (grants e revogação vigentes, parada, consentimento e
 auditoria) e reservar cota/orçamento de forma atômica e persistente. Não conectar em produção.
+
+## Primeiros adaptadores de dados públicos
+
+- **Recupera OS:** consulta somente à Meta Selic (série SGS 432, um ponto) do [Banco Central](https://dadosabertos.bcb.gov.br/dataset/432-taxa-de-juros---meta-selic-definida-pelo-copom). Retorna data, percentual anual e fonte; não calcula juros de contratos, não altera cobranças, não usa cadastro de cliente. O metadado oficial informa ODbL. Rever requisitos de atribuição e redistribuição antes de armazenar ou republicar dados.
+- **Growth OS:** consulta à lista de municípios por UF do [IBGE](https://servicodados.ibge.gov.br/api/docs/localidades), com código e nome do município e fonte. O argumento é uma das 27 siglas brasileiras, não um endereço ou lead. Produção aguarda validação dos termos aplicáveis.
+
+Os adaptadores usam o transporte protegido já existente, destinos HTTPS fixos, sem autenticação,
+redirect, retries nem texto livre na URL. Aceitam apenas JSON dentro dos limites definidos, validam
+e projetam os campos; a origem acompanha o resultado, que continua sendo dado externo.
+
+A verificação funcional usou consultas às fontes oficiais sem dados privados e validou o formato
+obtido no parser. A rede restrita do ambiente de desenvolvimento impediu o transporte nativo via
+DNS direto; não há teste de rede do serviço Railway nem foi feito deploy desta branch. Os
+adaptadores não foram registrados no catálogo de ferramentas do agente nem disponibilizados
+aos sistemas consumidores. Antes de registrar, ainda é preciso passar pelo Ethics Engine
+e implementar reserva persistente de cota na execução.
