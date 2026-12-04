@@ -1,7 +1,7 @@
 # API Hub: catálogo e triagem para homologação
 
 O catálogo de 20 candidatas continua sendo apenas descoberta. Nenhuma revisão de provedor é
-incluída, nenhuma candidata muda para “ativa” e não há cliente HTTP nem registro de ferramentas.
+incluída e nenhuma candidata muda para “ativa” pelo catálogo.
 
 A triagem do Integration Gateway avalia um registro interno de revisão humana com prazo, fontes
 HTTPS para termos e limites, indicação de que o uso comercial foi verificado e de que a candidata
@@ -16,9 +16,8 @@ No limite de requisições ou quando a próxima ação ultrapassaria o orçament
 
 `elegivel_homologacao` significa que a candidata pode avançar para a avaliação do adaptador.
 O resultado sempre tem `executavel: false`. A fotografia da cota não é uma reserva e não pode
-autorizar efeitos concorrentes. Antes de conectar uma API real, implementar adaptador com contrato
-fixo de rede, passar pelo Ethics Engine (grants e revogação vigentes, parada, consentimento e
-auditoria) e reservar cota/orçamento de forma atômica e persistente. Não conectar em produção.
+autorizar efeitos concorrentes. O executor de piloto não usa essa fotografia como autorização: confere o Ethics Engine, o grant exato
+e a parada e reserva a cota atomicamente na trilha, antes de transmitir. Não conectar em produção.
 
 ## Primeiros adaptadores de dados públicos
 
@@ -31,7 +30,14 @@ e projetam os campos; a origem acompanha o resultado, que continua sendo dado ex
 
 A verificação funcional usou consultas às fontes oficiais sem dados privados e validou o formato
 obtido no parser. A rede restrita do ambiente de desenvolvimento impediu o transporte nativo via
-DNS direto; não há teste de rede do serviço Railway nem foi feito deploy desta branch. Os
-adaptadores não foram registrados no catálogo de ferramentas do agente nem disponibilizados
-aos sistemas consumidores. Antes de registrar, ainda é preciso passar pelo Ethics Engine
-e implementar reserva persistente de cota na execução.
+DNS direto; não há teste de rede do serviço Railway nem foi feito deploy desta branch. As ferramentas só entram no catálogo quando o servidor de homologação receber configuração
+interna, titular e revisão explícitos; o CLI não as habilita automaticamente. A execução passa
+pelo Ethics Engine, exige grant exato para a ação e revalida a parada e o grant ao reservar a
+cota. A trilha registra a reserva com o grant e a missão, sem payload ou resposta. O piloto
+admite apenas custo de provedor zero, até três chamadas por minuto por pessoa e ferramenta e
+quatro por missão. Falha de rede consome a reserva. Municípios saem em páginas de até 50.
+
+Para habilitar no ambiente isolado, fornecer a configuração de revisões a partir de fonte
+interna confiável, conceder os grants específicos ao titular e verificar rede e portão de controle
+do Railway. A validação nesta fatia usa transporte simulado para a chamada governada. Obter
+aprovação separada para disponibilizar aos consumidores ou alterar produção.

@@ -55,6 +55,8 @@ import { type ConexaoMcp, type ServidorMcp, executorMcp, itensMcp, motivoMcp, se
 import { type Database, type NovoPasso, type OpcoesMotor, PgMissionStore, type TipoPasso, comoUsuario, lerIdentificacao, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao, passosNaTransacao } from "@obedient/store-postgres";
 import { ANALISAR_JOGO, CHAVE_ANALISAR_JOGO, ferramentaAnalisarJogo, executarAnaliseJogo } from "./estrategia.ts";
 
+import { criarChamadaApiHubPiloto, itensApiHubPiloto, type ConfigApiHubPiloto, SISTEMA_API_HUB } from "./api-hub-governado.ts";
+
 export const CONCLUIR = "concluir_missao";
 const CHAVE_CONCLUIR = `obedient/${CONCLUIR}`;
 export const LEMBRAR = "lembrar";
@@ -107,6 +109,8 @@ export interface DepsExecutor {
   deploys?: ConfigDeploys | null;
   /** Servidores MCP do dono (mcp-servidores.ts). Ausente: nenhum. */
   mcp?: { servidores: readonly ServidorMcp[]; conexao(s: ServidorMcp, userId: string): ConexaoMcp } | null;
+  /** Desligado por padrão; só configuração do servidor de homologação. */
+  apiHubPiloto?: ConfigApiHubPiloto;
   log?: (e: Record<string, unknown>) => void;
   /** Tempo máximo por chamada de ferramenta (padrão TIMEOUT_FERRAMENTA_MS). */
   timeoutFerramentaMs?: number;
@@ -482,6 +486,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     if (ctx.growthCompras) for (const i of itensGrowthOsCompras()) catalogo.set(i.definicao.name, i);
     if (ctx.growthCodigo) for (const i of itensGrowthOsCodigo()) catalogo.set(i.definicao.name, i);
     if (ctx.deploys && d.deploys) for (const i of itensDeploys(d.deploys)) catalogo.set(i.definicao.name, i);
+    for (const i of itensApiHubPiloto(d.apiHubPiloto, u)) catalogo.set(i.definicao.name, i);
     // MCP: as ferramentas de cada servidor saem do tools/list, filtradas pela lista do dono. Servidor fora do ar fica de fora desta vez.
     const conexoesMcp = new Map<string, ConexaoMcp>();
     for (const s of ctx.mcp) {
@@ -497,7 +502,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // Mandato (M4): a missão só enxerga as ferramentas que ele lista; as outras nem são oferecidas.
     // Só estreita: as internas (concluir, lembrar) ficam, e o resto continua sob os grants.
     // O ambiente (M5) vem da configuração do servidor MCP; o resto (Google, Growth OS) é produção.
-    const ambienteDe = (chave: string) => ctx.mcp.find((s) => chave.startsWith(`${s.id}/`))?.ambiente ?? "producao";
+    const ambienteDe = (chave: string) => chave.startsWith(`${SISTEMA_API_HUB}/`) ? "homologacao" : ctx.mcp.find((s) => chave.startsWith(`${s.id}/`))?.ambiente ?? "producao";
     for (const [nome, item] of [...catalogo]) if (categoriaDe(item) && !cabeNoMandato(missao.mandato, item.chave, ambienteDe(item.chave))) catalogo.delete(nome);
     // A espera (M6) só existe quando a missão tem uma ferramenta de trabalho longo em outro sistema.
     const temCodigo = [...catalogo.values()].some((i) => i.chave === CHAVE_ABRIR_CODIGO || i.chave === CHAVE_STATUS_CODIGO);
@@ -543,6 +548,10 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       : null;
     const mcp = conexoesMcp.size ? executorMcp(ctx.mcp, conexoesMcp) : null;
     const deploys = ctx.deploys && d.deploys ? executorDeploys(d.deploys, d.http) : null;
+    const apiHubPiloto = d.apiHubPiloto && criarChamadaApiHubPiloto({
+      db: d.db, clock: d.clock, opcoesMotor: opcoes, userId: u, agentId: missao.agente,
+      missaoId: missao.id, cfg: d.apiHubPiloto,
+    });
     const governada = google || growth || mcp || deploys
       ? chamarComEthicsEmEtapas(abrir, { userId: u, agentId: missao.agente, correlationId: missao.id }, (sistema, ferramenta, args, execucao) => {
         if (conexoesMcp.has(sistema)) return mcp!(sistema, ferramenta, args);
@@ -655,6 +664,12 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
         } catch (e) {
           return { status: "denied", motivo: e instanceof Error ? e.message.slice(0, 200) : "não foi possível guardar", approvalId: null, resultado: null };
         }
+      }
+      if (item.chave.startsWith(`${SISTEMA_API_HUB}/`)) {
+        if (!apiHubPiloto) return { status: "denied", motivo: "api_hub_desligado", approvalId: null, resultado: null };
+        const res = await apiHubPiloto(item.chave.slice(SISTEMA_API_HUB.length + 1), args, approvalId);
+        if (res.status === "succeeded") externo = true;
+        return res;
       }
       if (!governada) return { status: "denied", motivo: "integrações desligadas neste servidor", approvalId: null, resultado: null };
       const res = await governada(item, args, approvalId);
