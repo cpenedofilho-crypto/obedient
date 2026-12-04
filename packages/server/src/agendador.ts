@@ -34,10 +34,24 @@ export function agendarMissoes(o: {
   log?: (evento: Record<string, unknown>) => void;
   /** Consumidores do barramento (M7). Ausente: as entregas não são despachadas por este processo. */
   eventos?: RegistroDeConsumidores;
+  /** Observador interno, isolado dos caminhos de execução e envio. */
+  observar?: () => Promise<boolean>;
 }): Agendador {
   const log = o.log ?? ((e) => console.log(JSON.stringify(e)));
   let rodando: Promise<number> | null = null;
+  let observando: Promise<void> | null = null;
+  const iniciarObservacao = () => {
+    const observar = o.observar;
+    if (!observar || observando) return;
+    observando = Promise.resolve().then(observar).then(temAlerta => {
+      if (temAlerta) log({ evento: "guardian.whatsapp.rajada" });
+    }).catch(() => {
+      // Sem detalhes da pessoa ou da consulta. Falha de observação não impede missões.
+      log({ evento: "guardian.whatsapp.observacao_falhou" });
+    }).finally(() => { observando = null; });
+  };
   const umaVolta = async (): Promise<number> => {
+    iniciarObservacao();
     let pessoas: string[];
     try {
       pessoas = await comoOperador(o.db, (tx) => pessoasComMissaoDevida(tx, o.clock.now(), PESSOAS_POR_VOLTA));
