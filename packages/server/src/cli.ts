@@ -63,6 +63,7 @@ import { fromPgPool, migrate } from "@obedient/store-postgres";
 import { agendarMissoes } from "./agendador.ts";
 import { executorDeMissoes } from "./executor.ts";
 import { configMetaPiloto, integrarMetaPiloto } from "./whatsapp-meta.ts";
+import { observacaoWhatsAppAtiva, observarRajadaWhatsApp } from "./guardian-whatsapp.ts";
 import type { WhatsAppPiloto } from "./whatsapp-piloto.ts";
 import { configurarVozDigital } from "./voz-digital.ts";
 import { criarApi } from "./api.ts";
@@ -119,7 +120,11 @@ function agente(db: ReturnType<typeof banco>["db"], conexoes: Conexoes | null, s
     clock: systemClock,
     ...(env("OBEDIENT_FUSO") ? { fuso: env("OBEDIENT_FUSO")! } : {}),
   });
-  agendarMissoes({ db, executar, clock: systemClock });
+  const titularObservado = observacaoWhatsAppAtiva(process.env, !!whatsappPiloto) ? whatsappPiloto?.titular : undefined;
+  if (titularObservado) console.log("Guardian WhatsApp ligado em observação");
+  agendarMissoes({ db, executar, clock: systemClock,
+    ...(titularObservado ? { observar: () => observarRajadaWhatsApp(db, titularObservado, systemClock) } : {}),
+  });
   console.log(`executor das missões ligado (${teste.modelo}, esforço ${esforco}${fallbacks ? ", com fallback" : ""})`);
 }
 

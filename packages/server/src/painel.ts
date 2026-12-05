@@ -5,6 +5,7 @@
 // que esperam a pessoa, o que cada agente pode fazer e o que aconteceu. Tudo lido com a RLS da
 // sessão: o painel de uma pessoa não tem como incluir nada de outra.
 
+import { EVENTO_RAJADA_WHATSAPP, LIMIAR_RAJADA, JANELA_RAJADA_MS } from "./guardian-whatsapp.ts";
 import { type AuditEntry, type EthicsEngine, type Grant, type Proposal, ehOperador } from "@obedient/ethics-engine";
 import { CATEGORIAS_DE_APRENDIZADO, type Memoria } from "@obedient/memory";
 import { ABERTAS, AVISO_MENSAL, TETO_MENSAL_CENTAVOS, type Missao, type Missoes } from "@obedient/missions";
@@ -292,6 +293,8 @@ export function textoDaAtividade(e: AuditEntry): Pick<ItemAtividade, "texto" | "
   const acao = e.tool ? `${e.tool}${e.systemId ? ` em ${e.systemId}` : ""}` : "";
   const motivo = e.reasons?.[0] ? ` (${curto(motivoParaPessoa(e.reasons[0]), 140)})` : "";
   switch (`${e.event}:${e.outcome}`) {
+    case `${EVENTO_RAJADA_WHATSAPP}:info`:
+      return { texto: `Guardian: pelo menos ${LIMIAR_RAJADA} execuções de envio no piloto do WhatsApp em até ${JANELA_RAJADA_MS / 60_000} minutos. Confira a atividade: nenhum envio foi bloqueado.`, tom: "atencao" };
     case "action.authorize:allowed":
       return { texto: `${quem} pôde fazer ${acao}`, tom: "neutro" };
     case "action.authorize:approval_required":

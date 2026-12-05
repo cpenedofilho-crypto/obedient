@@ -16,6 +16,9 @@ import { comoUsuario, gravarIdentificacao, missoesNaTransacao, motorNaTransacao,
 import { GoogleFalso } from "../../integrations/src/google-falso.ts";
 import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-de-teste.ts";
 import { agendarMissoes } from "./agendador.ts";
+import { contexto } from "./contexto.ts";
+import { observarRajadaWhatsApp } from "./guardian-whatsapp.ts";
+import { montarPainel } from "./painel.ts";
 import { CONCLUIR, CONCLUIR_TAREFA, PROPOR_PLANO, executorDeMissoes, type ModeloComGasto, textoIncerto } from "./executor.ts";
 import { ANALISAR_JOGO } from "./estrategia.ts";
 import { processarMissoes } from "./processador.ts";
@@ -1037,6 +1040,54 @@ describe("Action Engine: WhatsApp de homologação", () => {
     return { c, u, piloto, grant, criar, processar: (modelo: ReturnType<typeof roteiro>) => processarMissoes(banco.db, u, executar(modelo), {}, c.clock),
       r, chamadas: () => chamadas, ultima: () => ultima };
   }
+
+  it("Guardian observa quatro envios aprovados pelo executor sem bloquear nem duplicar o alerta", async () => {
+    const t = await preparar("aceito");
+    await t.grant();
+    const observar = () => observarRajadaWhatsApp(banco.db, t.u, t.c.clock);
+    const enviar = async () => {
+      await t.criar();
+      const r = t.r();
+      const [proposta] = await t.processar(r);
+      assert.equal(proposta?.estado, "waiting_approval");
+      const p = await t.c.motor(t.u, async m => {
+        const pendentes = await m.approvals.pending(t.u);
+        assert.equal(pendentes.length, 1);
+        return pendentes[0]!;
+      });
+      await t.c.motor(t.u, m => m.approve(p.id, { id: t.u, kind: "user", strongAuth: true }, p.payloadHash));
+      const [fim] = await t.processar(r);
+      assert.match(fim?.desfecho?.explicacao ?? "", /aceitou a mensagem/);
+      t.c.clock.advance(1000);
+    };
+
+    await enviar();
+    await enviar();
+    assert.equal(t.chamadas(), 2);
+    assert.equal(await observar(), false);
+    await enviar();
+    assert.equal(t.chamadas(), 3);
+
+    const a = await Promise.all([observar(), observar()]);
+    assert.equal(a.filter(Boolean).length, 1);
+    await enviar();
+    assert.equal(t.chamadas(), 4);
+    assert.equal(await observar(), false);
+
+    const painel = await comoUsuario(banco.db, t.u, tx => {
+      const c = contexto(tx, {}, t.c.clock);
+      return montarPainel(c.motor, c.memoria, c.missoes, [], null, t.u, false, t.c.clock.now());
+    });
+    const alertas = painel.atividade.filter(e => e.texto.startsWith("Guardian:"));
+    assert.equal(alertas.length, 1);
+    assert.match(alertas[0]!.texto, /nenhum envio foi bloqueado/);
+    assert.equal(painel.parada, null);
+    await t.c.motor(t.u, async m => {
+      const trilha = await m.audit.forUser(t.u);
+      assert.equal(trilha.filter(e => e.event === "proposal.execute" && e.outcome === "executed" && e.tool === ENVIAR_WHATSAPP).length, 4);
+      assert.equal(await m.audit.verify(t.u), true);
+    });
+  });
 
   it("requer aprovação explícita e só confirma entrega pelo recibo correlacionado", async () => {
     const t = await preparar();

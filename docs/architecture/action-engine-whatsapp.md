@@ -24,3 +24,24 @@ Validação desta fatia usa HTTP da Meta simulado, webhook assinado com segredo 
 ## Comprovante em áudio
 
 No cartão da missão, **Ouvir comprovante** pede ao servidor o estado mais recente da própria missão. Disponível só para o titular configurado com voz ativa no Digital Self. A resposta em áudio diferencia aceite, envio, entrega e ausência de confirmação. O servidor escolhe uma frase fixa e usa o mesmo adaptador ElevenLabs da prévia: não envia nome, número, texto de chat, descrição da missão, IDs nem permite que o navegador forneça a frase. O áudio não é guardado no app ou no servidor. A leitura só ocorre por toque, com limite de 3 gerações por minuto e 20 por janela de 24h por titular e processo; sempre há o comprovante em texto. Ouvir não envia nem repete mensagem. Sem ElevenLabs, não há reprodução nesse piloto.
+
+## Guardian em observação (homologação)
+
+Com um único piloto Meta configurado em homologação, a flag opcional
+`OBEDIENT_GUARDIAN_WHATSAPP=observacao` habilita a observação no agendador
+existente (volta a cada 30 segundos). O padrão é desligado. O detector observa
+a trilha do titular configurado, não lê conversas e não tem cliente da Meta.
+Três propostas distintas de WhatsApp marcadas como executadas nos últimos
+cinco minutos geram um alerta na seção Atividade. Isso mede volume de
+execuções aceitas pelo gateway, não identifica invasão, não conta tentativas
+negadas ou de resultado incerto e não confirma entrega.
+
+O alerta fica na trilha auditável já existente, com supressão por cinco minutos
+contados do último alerta (inclusive entre réplicas ou após reinício). Uma
+rajada continuada pode acender um novo alerta após a supressão. Essa fatia
+não envia alertas externos nem bloqueia ou altera envios, permissões ou
+credenciais. Falha do observador não bloqueia o agendador de missões.
+
+Aplicar a migração 0026 no banco de homologação com autorização antes de
+ligar. Para desligar, remover a flag; o histórico auditável fica intacto.
+Calibrar o limiar com dados do piloto antes de propor qualquer contenção.

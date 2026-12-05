@@ -832,3 +832,27 @@ it("voz do recibo usa a entrega persistida, só do titular e sem texto livre", a
   await app(post(voz, { acao: "desativar" }, token, h));
   assert.equal((await recibo({ missaoId: id })).status, 409);
 });
+
+it("mostra o alerta Guardian apenas na Atividade do titular autenticado", async () => {
+  const titular = usuario("guardian");
+  const outra = usuario("outra");
+  const t = await cadastrar(titular);
+  const o = await cadastrar(outra);
+  for (const proposalId of ["um", "dois", "tres"]) {
+    await motorDe(titular, m => m.audit.record({ userId: titular, actor: "agent:obedient",
+      event: "proposal.execute", outcome: "executed", systemId: SISTEMA_WHATSAPP,
+      tool: ENVIAR_WHATSAPP, proposalId }));
+  }
+  const { observarRajadaWhatsApp } = await import("./guardian-whatsapp.ts");
+  assert.equal(await observarRajadaWhatsApp(banco.db, titular, clock), true);
+  assert.equal((await api(get("/api/painel"))).status, 401);
+  const a = await api(get("/api/painel", t.token));
+  const b = await api(get("/api/painel", o.token));
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  const atividade = (r: typeof a) => corpo<{ atividade: { texto: string }[] }>(r).atividade
+    .filter(i => i.texto.startsWith("Guardian:"));
+  assert.equal(atividade(a).length, 1);
+  assert.match(atividade(a)[0]!.texto, /nenhum envio foi bloqueado/);
+  assert.deepEqual(atividade(b), []);
+});
