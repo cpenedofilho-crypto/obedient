@@ -63,3 +63,16 @@ test("execution identity survives settlement and prevents replay",async()=>{
   assert.equal((await tx.query("select * from obedient.economy_executions")).rows.length,0);
  });
 });
+
+test("pending reconciliation inventory is scoped, bounded and excludes finalized executions",async()=>{
+ const a=await setup("auth-pending");
+ const b=await setup("auth-pending-other");
+ const chosen=await a.reserve(request);
+ await b.reserve({...request,reservation:"other"});
+ assert.deepEqual((await a.pending("t",1)).map(r=>r.reservation_id),["r"]);
+ assert.deepEqual(await a.pending("other"),[]);
+ await assert.rejects(a.pending("t",0),/Invalid reconciliation limit/);
+ await a.release("t","r",chosen.id);
+ assert.deepEqual(await a.pending("t"),[]);
+ assert.deepEqual((await b.pending("t")).map(r=>r.reservation_id),["other"]);
+});
