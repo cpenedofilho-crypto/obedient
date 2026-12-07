@@ -7,7 +7,8 @@ const grant = {principalId:"demo",scopes:["finance:simulate"],expiresAt:200,appr
 test("approved grant permits one simulated request", async () => {
   let used = false;
   const gateway = createFinanceGateway({now:()=>100,consumeGrant:async()=>{if(used)return null;used=true;return grant;}});
-  assert.ok((await gateway(token,req))?.result);
+  const response = await gateway(token,req);
+  assert.ok(response && "result" in response && response.result);
   assert.equal((await gateway(token,req))?.error?.code,-32001);
 });
 test("expired grant and altered request are denied", async () => {
