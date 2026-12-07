@@ -148,3 +148,5 @@ export async function withFallback<T>(models: readonly Model[], execute: (model:
   if (lastError !== undefined) throw lastError;
   throw new Error('No authorized fallback available');
 }
+
+export * from "./scheduler.ts";
