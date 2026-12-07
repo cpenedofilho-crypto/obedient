@@ -12,7 +12,7 @@ test("denies use without authorization scope", () => {
 test("demo Ronda uses fictional data only", () => {
   const result = invokeFinancialTool("finance.ronda.preview", allowed);
   assert.equal(result.simulation, true);
-  assert.equal(result.source, "fictional-ronda-demo");
+  assert.ok("source" in result && result.source === "fictional-ronda-demo");
   assert.equal(result.gap, 160000);
 });
 test("cash flow rejects malformed inputs", () => {
