@@ -30,7 +30,7 @@ test("selects eligible fallback and reserves budget and quota together",async()=
   assert.equal(await new PgEconomyBudget(tx).remaining("t"),80);
   assert.equal(await new PgEconomyQuota(tx).remaining("t","next"),90);
  });
- await assert.rejects(a.settle("t","r",model,{input:1,output:0}),/Unknown reservation/);
+ await assert.rejects(a.settle("t","r",model,{input:1,output:0}),/Unknown or finalized execution/);
  await a.settle("t","r",chosen,{input:8,output:0});
  await comoUsuario(banco.db,"auth-a",async tx=>{
   assert.equal(await new PgEconomyBudget(tx).remaining("t"),84);
@@ -45,5 +45,21 @@ test("denial and release leave consistent balances",async()=>{
  await comoUsuario(banco.db,"auth-b",async tx=>{
   assert.equal(await new PgEconomyBudget(tx).remaining("t"),100);
   assert.equal(await new PgEconomyQuota(tx).remaining("t","next"),100);
+ });
+});
+
+test("execution identity survives settlement and prevents replay",async()=>{
+ const a=await setup("auth-replay");
+ const chosen=await a.reserve(request);
+ await a.settle("t","r",{...chosen,inputMicrosPerMillion:0},{input:8,output:0});
+ await assert.rejects(a.reserve(request));
+ await assert.rejects(a.settle("t","r",chosen,{input:8,output:0}),/finalized/);
+ await comoUsuario(banco.db,"auth-replay",async tx=>{
+  assert.equal(await new PgEconomyBudget(tx).remaining("t"),84);
+  const {rows}=await tx.query<{state:string}>("select state from obedient.economy_executions");
+  assert.deepEqual(rows.map(r=>r.state),["settled"]);
+ });
+ await comoUsuario(banco.db,"auth-other",async tx=>{
+  assert.equal((await tx.query("select * from obedient.economy_executions")).rows.length,0);
  });
 });

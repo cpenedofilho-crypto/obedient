@@ -30,21 +30,26 @@ export class EconomyAuthorization {
     if(count>await quota.remaining(request.tenant,model.id)) continue;
     await budget.reserve(request.tenant,request.reservation,price);
     await quota.reserve(request.tenant,model.id,request.reservation,count);
+    await tx.query("insert into obedient.economy_executions(user_id,tenant_id,reservation_id,model_id,provider,model_snapshot) values (obedient.current_user_id(),$1,$2,$3,$4,$5)",[request.tenant,request.reservation,model.id,model.provider,JSON.stringify(model)]);
     return model;
    }
    throw new Error("No authorized model within budget and quota");
   });
  }
  async settle(tenant:string,reservation:string,model:Model,actual:Usage):Promise<void>{
-  const price=cost(model,actual), count=units(actual);
+  const count=units(actual);
   await comoUsuario(this.db,this.userId,async tx=>{
-   await new PgEconomyBudget(tx).settle(tenant,reservation,price);
+   const {rows}=await tx.query<{model_snapshot:Model}>("update obedient.economy_executions set state='settled' where user_id=obedient.current_user_id() and tenant_id=$1 and reservation_id=$2 and model_id=$3 and state='pending' returning model_snapshot",[tenant,reservation,model.id]);
+   if(!rows[0]) throw new Error("Unknown or finalized execution");
+   await new PgEconomyBudget(tx).settle(tenant,reservation,cost(rows[0].model_snapshot,actual));
    await new PgEconomyQuota(tx).settle(tenant,model.id,reservation,count);
   });
  }
  // Only call after definitive evidence that the provider did not charge or consume quota.
  async release(tenant:string,reservation:string,modelId:string):Promise<void>{
   await comoUsuario(this.db,this.userId,async tx=>{
+   const {rows}=await tx.query("update obedient.economy_executions set state='released' where user_id=obedient.current_user_id() and tenant_id=$1 and reservation_id=$2 and model_id=$3 and state='pending' returning reservation_id",[tenant,reservation,modelId]);
+   if(!rows[0]) throw new Error("Unknown or finalized execution");
    await new PgEconomyBudget(tx).release(tenant,reservation);
    await new PgEconomyQuota(tx).release(tenant,modelId,reservation);
   });
