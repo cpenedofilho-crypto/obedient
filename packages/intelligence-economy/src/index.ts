@@ -150,3 +150,5 @@ export async function withFallback<T>(models: readonly Model[], execute: (model:
 }
 
 export * from "./scheduler.ts";
+
+export * from "./roi.ts";
