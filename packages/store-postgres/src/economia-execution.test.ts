@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { executeEconomy, EconomyReconciliationRequired } from "./economia-execution.ts";
+import type { Model } from "../../intelligence-economy/src/index.ts";
+const model: Model = { id:"m", provider:"official", authorized:true, quality:8, capabilities:["text"], inputMicrosPerMillion:1, outputMicrosPerMillion:1 };
+const request={tenant:"t",reservation:"r",capability:"text",minQuality:5,usage:{input:10,output:10},maxMicros:100};
+test("reserves before provider dispatch and settles confirmed usage",async()=>{
+ const calls:string[]=[];
+ const auth={reserve:async()=>{calls.push("reserve");return model},settle:async()=>{calls.push("settle")}};
+ const result=await executeEconomy(auth,new Map([["official",{execute:async()=>{calls.push("provider");return {result:"ok",usage:{input:3,output:4}}}}]]),request);
+ assert.equal(result,"ok");assert.deepEqual(calls,["reserve","provider","settle"]);
+});
+test("ambiguous provider failure retains reservation and never retries",async()=>{
+ let calls=0,settled=0;
+ const auth={reserve:async()=>model,settle:async()=>{settled++}};
+ await assert.rejects(executeEconomy(auth,new Map([["official",{execute:async()=>{calls++;throw new Error("timeout")}}]]),request),EconomyReconciliationRequired);
+ assert.equal(calls,1);assert.equal(settled,0);
+});
+test("denied reservation prevents provider dispatch",async()=>{
+ let calls=0;
+ const auth={reserve:async()=>{throw new Error("denied")},settle:async()=>{}};
+ await assert.rejects(executeEconomy(auth,new Map([["official",{execute:async()=>{calls++;return {result:"ok",usage:{input:0,output:0}}}}]]),request),/denied/);
+ assert.equal(calls,0);
+});
