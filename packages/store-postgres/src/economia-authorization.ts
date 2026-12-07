@@ -45,6 +45,14 @@ export class EconomyAuthorization {
    await new PgEconomyQuota(tx).settle(tenant,model.id,reservation,count);
   });
  }
+ // Read-only reconciliation inventory, scoped to authenticated user and explicit tenant.
+ async pending(tenant:string,limit=100):Promise<{reservation_id:string;model_id:string;provider:string;created_at:Date}[]>{
+  if(!Number.isSafeInteger(limit)||limit<1||limit>1000) throw new Error("Invalid reconciliation limit");
+  return comoUsuario(this.db,this.userId,async tx=>{
+   const {rows}=await tx.query<{reservation_id:string;model_id:string;provider:string;created_at:Date}>("select reservation_id,model_id,provider,created_at from obedient.economy_executions where user_id=obedient.current_user_id() and tenant_id=$1 and state='pending' order by created_at,reservation_id limit $2",[tenant,limit]);
+   return rows;
+  });
+ }
  // Only call after definitive evidence that the provider did not charge or consume quota.
  async release(tenant:string,reservation:string,modelId:string):Promise<void>{
   await comoUsuario(this.db,this.userId,async tx=>{
