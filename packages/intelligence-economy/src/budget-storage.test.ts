@@ -31,3 +31,30 @@ test('persistent budget rejects oversubscription and isolates tenants', async ()
     await db.close();
   }
 });
+
+test('budget storage denies public access and rejects invalid amounts', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(await readFile(new URL('./budget-storage.sql', import.meta.url), 'utf8'));
+    await db.exec("INSERT INTO intelligence_economy.budget_accounts(tenant_id,limit_micros) VALUES ('a',100)");
+    await db.exec('CREATE ROLE budget_untrusted');
+    await db.exec('SET ROLE budget_untrusted');
+    try {
+      await assert.rejects(db.query("SELECT intelligence_economy.reserve_budget('a','unauthorized',1)"));
+      await assert.rejects(db.query('SELECT * FROM intelligence_economy.budget_accounts'));
+    } finally {
+      await db.exec('RESET ROLE');
+    }
+    for (const amount of [-1, null, '9007199254740992']) {
+      await assert.rejects(db.query('SELECT intelligence_economy.reserve_budget($1,$2,$3)', ['a','invalid',amount]));
+    }
+    await db.query("SELECT intelligence_economy.reserve_budget('a','valid',100)");
+    await assert.rejects(db.query("SELECT intelligence_economy.reserve_budget('a','valid',0)"));
+    await assert.rejects(db.query("SELECT intelligence_economy.finish_budget('a','valid',-1)"));
+    await db.query("SELECT intelligence_economy.finish_budget('a','valid',100)");
+    const result = await db.query<{spent:string}>("SELECT spent_micros::text AS spent FROM intelligence_economy.budget_accounts WHERE tenant_id='a'");
+    assert.equal(result.rows[0].spent,'100');
+  } finally {
+    await db.close();
+  }
+});
