@@ -10,9 +10,12 @@ function scopeKey(s: CacheScope): string {
 }
 function normalized(v: readonly number[]): number[] {
   if(!v.length || v.length>4096 || v.some(x=>!Number.isFinite(x))) throw new Error("Invalid embedding");
-  const norm=Math.hypot(...v);
-  if(!Number.isFinite(norm)||norm===0) throw new Error("Invalid embedding norm");
-  return v.map(x=>x/norm);
+  // Scale first to avoid overflow and subnormal rounding during normalization.
+  const scale=Math.max(...v.map(x=>Math.abs(x)));
+  if(scale===0) throw new Error("Invalid embedding norm");
+  const scaled=v.map(x=>x/scale);
+  const norm=Math.hypot(...scaled);
+  return scaled.map(x=>x/norm);
 }
 export class SemanticCache {
   private entries=new Map<string,Entry>();
