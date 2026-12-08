@@ -1,0 +1,2 @@
+# Direct dependency only; resolve and audit a Python 3.11 lock before deployment.
+crewai>=1,<2
