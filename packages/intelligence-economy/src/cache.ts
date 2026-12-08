@@ -43,7 +43,7 @@ export class SemanticCache {
     for(const [id,e] of this.entries) {
       if(e.expires<=now){this.entries.delete(id);continue;}
       if(e.scope!==key||e.vector.length!==vector.length) continue;
-      const similarity=e.vector.reduce((sum,x,i)=>sum+x*vector[i]!,0);
+      const similarity=Math.max(-1,Math.min(1,e.vector.reduce((sum,x,i)=>sum+x*vector[i]!,0)));
       if(similarity>=this.threshold&&similarity>score){best=e;score=similarity;}
     }
     return best?.value;
