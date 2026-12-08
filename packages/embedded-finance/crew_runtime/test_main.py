@@ -38,5 +38,29 @@ class CrewContractTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         run({"currency":"BRL","gap":gap,"simulation":True})
 
+class InputBoundaryTests(unittest.TestCase):
+    def test_oversized_valid_json_prefix_is_rejected(self):
+        import subprocess
+        from pathlib import Path
+        payload = b'{"currency":"BRL","gap":0,"simulation":true}'
+        payload += b" " * (4096 - len(payload)) + b"x"
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("main.py"))],
+            input=payload, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr.strip(), b"Simulation failed")
+
+    def test_invalid_json_fails_closed(self):
+        import subprocess
+        from pathlib import Path
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("main.py"))],
+            input=b"{", capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+
 if __name__ == "__main__":
     unittest.main()
