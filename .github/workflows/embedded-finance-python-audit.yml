@@ -23,8 +23,8 @@ jobs:
           python-version: '3.11'
       - name: Install resolution tools
         run: python -m pip install pip==26.3 pip-tools==7.7.0 pip-audit==2.9.0
-      - name: Resolve hashed lock
-        run: pip-compile --generate-hashes --output-file=requirements.lock requirements.in
+      - name: Verify committed lock exists
+        run: test -s requirements.lock
       - name: Audit resolved dependencies
         run: pip-audit --requirement requirements.lock --require-hashes --disable-pip
       - name: Install isolated runtime
@@ -33,7 +33,14 @@ jobs:
           "$RUNNER_TEMP/finance-venv/bin/python" -m pip install --require-hashes -r requirements.lock
           "$RUNNER_TEMP/finance-venv/bin/python" -m pip check
           "$RUNNER_TEMP/finance-venv/bin/python" -c "import crewai"
-      - name: Preserve candidate lock for review
+      - name: Smoke test installed runtime boundaries
+        env:
+          CREWAI_DISABLE_TELEMETRY: 'true'
+          OTEL_SDK_DISABLED: 'true'
+        run: |
+          "$RUNNER_TEMP/finance-venv/bin/python" -m unittest -v test_main
+          "$RUNNER_TEMP/finance-venv/bin/python" -c "from crewai import Agent, Crew, Task, Process; print('CrewAI runtime classes available')"
+      - name: Preserve audited lock for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
