@@ -36,3 +36,37 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION intelligence_economy.reserve_budget(text,text,bigint) FROM PUBLIC;
+
+-- Settlement records actual provider charges even if they exceed the estimate.
+-- The account lock serializes all transitions with new reservations.
+CREATE FUNCTION intelligence_economy.finish_budget(p_tenant text, p_id text, p_actual bigint)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+DECLARE previous_state text; previous_actual bigint;
+BEGIN
+  IF p_actual IS NOT NULL AND (p_actual < 0 OR p_actual > 9007199254740991) THEN
+    RAISE EXCEPTION 'Invalid actual amount';
+  END IF;
+  PERFORM 1 FROM intelligence_economy.budget_accounts WHERE tenant_id = p_tenant FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Unknown budget account'; END IF;
+  SELECT state, actual_micros INTO STRICT previous_state, previous_actual
+    FROM intelligence_economy.budget_reservations
+    WHERE tenant_id = p_tenant AND reservation_id = p_id FOR UPDATE;
+  IF previous_state <> 'held' THEN
+    IF (previous_state = 'released' AND p_actual IS NULL)
+       OR (previous_state = 'settled' AND p_actual IS NOT NULL AND previous_actual = p_actual) THEN
+      RETURN;
+    END IF;
+    RAISE EXCEPTION 'Conflicting reservation transition';
+  END IF;
+  IF p_actual IS NULL THEN
+    UPDATE intelligence_economy.budget_reservations SET state = 'released'
+      WHERE tenant_id = p_tenant AND reservation_id = p_id;
+  ELSE
+    UPDATE intelligence_economy.budget_accounts SET spent_micros = spent_micros + p_actual
+      WHERE tenant_id = p_tenant;
+    UPDATE intelligence_economy.budget_reservations SET state = 'settled', actual_micros = p_actual
+      WHERE tenant_id = p_tenant AND reservation_id = p_id;
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION intelligence_economy.finish_budget(text,text,bigint) FROM PUBLIC;
