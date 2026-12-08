@@ -23,7 +23,10 @@ def run(data):
 
 if __name__ == "__main__":
     try:
-        data = json.loads(sys.stdin.read(4097))
+        raw = sys.stdin.buffer.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("Scenario exceeds input limit")
+        data = json.loads(raw)
         # CrewAI may emit logs; reserve stdout for the final JSON response.
         from contextlib import redirect_stdout
         with redirect_stdout(sys.stderr):
