@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install resolution tools
-        run: python -m pip install pip-tools==7.5.2 pip-audit==2.9.0
+        run: python -m pip install pip==26.3 pip-tools==7.7.0 pip-audit==2.9.0
       - name: Resolve hashed lock
         run: pip-compile --generate-hashes --output-file=requirements.lock requirements.in
       - name: Audit resolved dependencies
