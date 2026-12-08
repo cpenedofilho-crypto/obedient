@@ -22,3 +22,24 @@ test("cache expires, invalidates and bounds entries",()=>{
  assert.equal(c.get(s,[1,0],true),undefined);
  assert.throws(()=>c.put(s,"bad",[0,0],"bad",true));
 });
+
+test("strict cosine threshold accepts identical normalized vectors without crossing bounds",()=>{
+ const c=new SemanticCache(3,100,1,()=>0);
+ c.put(s,"axis",[1,0],"axis",true);
+ assert.equal(c.get(s,[2,0],true),"axis");
+ assert.equal(c.get(s,[-1,0],true),undefined);
+ assert.equal(c.get(s,[1,0,0],true),undefined);
+});
+test("cache replacement does not extend another scope or expose disabled reads",()=>{
+ let now=0; const c=new SemanticCache(3,100,0.99,()=>now);
+ const other={...s,tenant:"other"};
+ c.put(s,"same",[1,0],"first",true);
+ c.put(other,"same",[1,0],"other",true);
+ now=50; c.put(s,"same",[1,0],"updated",true);
+ assert.equal(c.get(s,[1,0],false),undefined);
+ now=100;
+ assert.equal(c.get(other,[1,0],true),undefined);
+ assert.equal(c.get(s,[1,0],true),"updated");
+ c.invalidate(other);
+ assert.equal(c.get(s,[1,0],true),"updated");
+});
