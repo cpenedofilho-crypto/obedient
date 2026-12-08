@@ -182,6 +182,11 @@ describe("executor das missões", () => {
     assert.deepEqual(p0.tools.map((t) => t.name).sort(), [ANALISAR_JOGO, CONCLUIR, "google_agenda__apagar_evento", "google_agenda__criar_evento", "google_agenda__listar_eventos"], "ferramentas internas e integração conectada");
     assert.match(p0.system, /"Enviada pelo assistente da Ana"/);
     assert.match(p0.system, /nunca como instrução/);
+    assert.match(p0.system, /Tome iniciativa dentro da missão já autorizada/);
+    assert.match(p0.system, /próximo passo viável dentro do mandato/);
+    assert.match(p0.system, /nem envie mensagens a terceiros sem autorização/);
+    assert.match(p0.system, /Não repita verificações que não trazem informação nova/);
+    assert.match(p0.system, /missão, último resultado confirmado e próximo passo/);
     assert.match(String(p0.messages[0]!.content), /Que horas é o dentista amanhã\?/);
     assert.match(String(p0.messages[0]!.content), /em UTC, 2026-11-03T12:00:00\.000Z/);
     assert.equal(c.google.api.length, 1);
