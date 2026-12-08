@@ -43,3 +43,12 @@ test("cache replacement does not extend another scope or expose disabled reads",
  c.invalidate(other);
  assert.equal(c.get(s,[1,0],true),"updated");
 });
+
+test("extreme finite embeddings preserve direction without overflow or underflow",()=>{
+ const c=new SemanticCache(3,100,0.99,()=>0);
+ c.put(s,"large",[Number.MAX_VALUE,Number.MAX_VALUE],"diagonal",true);
+ assert.equal(c.get(s,[1,1],true),"diagonal");
+ assert.equal(c.get(s,[1,0],true),undefined);
+ assert.equal(c.get(s,[Number.MIN_VALUE,Number.MIN_VALUE],true),"diagonal");
+ assert.equal(c.get(s,[-Number.MIN_VALUE,-Number.MIN_VALUE],true),undefined);
+});
