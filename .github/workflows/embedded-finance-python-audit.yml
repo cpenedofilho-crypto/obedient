@@ -38,7 +38,7 @@ jobs:
           CREWAI_DISABLE_TELEMETRY: 'true'
           OTEL_SDK_DISABLED: 'true'
         run: |
-          "$RUNNER_TEMP/finance-venv/bin/python" -m unittest -v test_main
+          "$RUNNER_TEMP/finance-venv/bin/python" -m unittest -v test_main test_real_crew
           "$RUNNER_TEMP/finance-venv/bin/python" -c "from crewai import Agent, Crew, Task, Process; print('CrewAI runtime classes available')"
       - name: Preserve audited lock for review
         if: always()
