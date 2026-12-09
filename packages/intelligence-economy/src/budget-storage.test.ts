@@ -53,7 +53,7 @@ test('budget storage denies public access and rejects invalid amounts', async ()
     await assert.rejects(db.query("SELECT intelligence_economy.finish_budget('a','valid',-1)"));
     await db.query("SELECT intelligence_economy.finish_budget('a','valid',100)");
     const result = await db.query<{spent:string}>("SELECT spent_micros::text AS spent FROM intelligence_economy.budget_accounts WHERE tenant_id='a'");
-    assert.equal(result.rows[0].spent,'100');
+    assert.deepEqual(result.rows, [{ spent: '100' }]);
   } finally {
     await db.close();
   }
