@@ -6,7 +6,7 @@
 // da verificação da cadeia, para que a pessoa possa conferir fora daqui que nada foi alterado.
 
 import { CONSTITUTION_VERSION, verifyChain } from "@obedient/ethics-engine";
-import { type Executor, contestacoes, lerIdentificacao } from "@obedient/store-postgres";
+import { type Executor, contestacoes, lerIdentidadeDigital, lerIdentificacao } from "@obedient/store-postgres";
 import type { Contexto } from "./contexto.ts";
 
 export const FORMATO_EXPORTACAO = "obedient-exportacao/1";
@@ -35,6 +35,7 @@ export async function exportarDados(ctx: Contexto, userId: string, agora: Date) 
     aprendizado: { categorias: await memoria.categorias(userId), licoes: await memoria.listar(userId) },
     contestacoes: await contestacoes(tx, userId),
     missoes: await missoes.listar(userId),
+    identidadeDigital: { formatoAvatar: "rgb24-base64-96x96", ...await lerIdentidadeDigital(tx, userId) },
     identificacao: await lerIdentificacao(tx, userId),
     // Só o que está conectado e com quais permissões; a credencial nunca sai do servidor.
     conexoes: (await tx.query("select integracao, escopos, conectada_em from obedient.connections where user_id = $1 order by integracao", [userId])).rows,

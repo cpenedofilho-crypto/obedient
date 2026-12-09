@@ -13,6 +13,8 @@ import { copiaDoPainel, armazemIdb } from "./armazem-idb.js";
 import { ArmazemEmMemoria, Fila } from "./fila.js";
 import { criar, temPasskey, usar } from "./passkey.js";
 
+import { carregarIdentidade, limparIdentidade } from "./identidade-digital.js";
+
 /** @typedef {import("./fila.js").Op} Op */
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -69,7 +71,11 @@ const fila = new Fila(armazem, async (op) => {
   } catch {
     return { tipo: "temporaria" };
   }
-  if (r.status === 200) return { tipo: "resultado", resultado: (await r.json()).resultado };
+  if (r.status === 200) {
+    const { resultado } = await r.json();
+    if (op.acao.tipo === "apagar_tudo" && resultado?.ok) limparIdentidade();
+    return { tipo: "resultado", resultado };
+  }
   if (r.status === 401) return { tipo: "sessao" };
   // Pedido malformado ou de fora do app: não adianta reenviar.
   if (r.status === 400 || r.status === 403) return { tipo: "resultado", resultado: { ok: false, tipo: op.acao.tipo, codigo: "invalido", mensagem: "O app não conseguiu enviar esta ação. Atualize a página." } };
@@ -505,9 +511,12 @@ async function atualizar() {
   }
   mostrar("painel");
   await render();
+  if (online) void carregarIdentidade();
+  else limparIdentidade();
 }
 
 function mostrarEntrada(/** @type {string} */ m = "") {
+  limparIdentidade();
   mostrar("entrada");
   $("erro-entrada").textContent = m;
   if (!temPasskey()) $("erro-entrada").textContent = "Este navegador não tem passkey. Use um navegador atualizado.";
@@ -542,6 +551,7 @@ async function convite(/** @type {SubmitEvent} */ ev) {
 }
 
 async function sair() {
+  limparIdentidade();
   await enviarJson("/api/sair").catch(() => {});
   await copiaDoPainel.apagar().catch(() => {});
   painel = null;

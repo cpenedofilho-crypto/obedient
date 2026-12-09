@@ -648,3 +648,54 @@ describe("conexões com o Google pelo app (Fase 7)", () => {
     assert.equal((await api(post("/api/conexoes/iniciar", { integracao: "google_agenda" }, token))).status, 400);
   });
 });
+
+describe("identidade digital privada", () => {
+  it("exige sessão, origem e consentimento; persiste, exporta, isola e exclui", async () => {
+    const rota = "/api/identidade-digital";
+    const { token: ana } = await cadastrar(usuario("avatar-ana"));
+    const { token: bia } = await cadastrar(usuario("avatar-bia"));
+    const ler = (token: string) => api(get(rota, token));
+    const perfilAna = await ler(ana);
+    const vinculo = (r: { body: string }) => corpo<{ vinculo: string }>(r).vinculo;
+    const extra = { "x-obedient-identidade": vinculo(perfilAna) };
+    const alterar = (m: unknown) => api(post(rota, m, ana, extra));
+    const avatarRgb = Buffer.alloc(96 * 96 * 3, 157).toString("base64");
+    const salvar = { acao: "salvar", modo: "digital_self", nome: "Avatar da Ana" };
+    assert.equal((await api(get(rota))).status, 401);
+    assert.equal(perfilAna.headers["cache-control"], "no-store");
+    assert.equal(corpo(perfilAna).modo, "original");
+    assert.equal((await api(post(rota, salvar, ana, { ...extra, origin: "https://fora.test" }))).status, 403);
+    assert.equal((await api(post(rota, salvar, bia, extra))).status, 409);
+    assert.equal((await alterar({ ...salvar, userId: "outra" })).status, 400);
+    assert.equal((await alterar({ ...salvar, avatarRgb })).status, 400);
+    assert.equal((await alterar({ ...salvar, avatarRgb: "<svg/>", consentimentoFoto: true })).status, 400);
+    assert.equal((await alterar({ ...salvar, nome: "Ana\u202e" })).status, 400);
+    const feita = await alterar({ ...salvar, avatarRgb, consentimentoFoto: true });
+    assert.equal(feita.status, 200, feita.body.slice(0, 200));
+    assert.equal(corpo(feita).avatarRgb, avatarRgb);
+    assert.equal(corpo(feita).consentimentoFotoEm, clock.now().toISOString());
+    assert.equal(corpo(await ler(ana)).nome, salvar.nome);
+    assert.equal(corpo(await ler(bia)).avatarRgb, null);
+    assert.equal(corpo(await ler(bia)).nome, null);
+    assert.equal((await api(get("/api/painel", ana))).body.includes(avatarRgb), false);
+    const exportada = corpo<{ identidadeDigital: { avatarRgb: string }; trilha: unknown }>(await api(get("/api/meus-dados", ana)));
+    assert.equal(exportada.identidadeDigital.avatarRgb, avatarRgb);
+    assert.doesNotMatch(JSON.stringify(exportada.trilha), /Avatar da Ana/);
+    assert.equal(corpo(await alterar({ acao: "salvar", modo: "original", nome: "Ana atualizada" })).avatarRgb, avatarRgb);
+    assert.equal(corpo(await alterar({ acao: "remover_foto" })).consentimentoFotoEm, null);
+    assert.equal(corpo(await ler(ana)).nome, "Ana atualizada");
+    assert.equal(corpo(await alterar({ acao: "excluir" })).nome, null);
+    assert.equal((await alterar(salvar)).status, 200);
+    assert.equal(corpo<{ resultado: { ok: boolean } }>(await api(post("/api/acoes", { tipo: "apagar_tudo", opId: opId() }, ana))).resultado.ok, true);
+    assert.equal(corpo(await ler(ana)).nome, null);
+  });
+
+  it("RLS impede o perfil de outra pessoa mesmo sem filtro de usuário na consulta", async () => {
+    const dona = usuario("dona");
+    const outro = usuario("outro");
+    await comoUsuario(banco.db, dona, tx => tx.query("insert into obedient.digital_identities (user_id, mode, name) values ($1,'digital_self','Privado')", [dona]));
+    assert.deepEqual((await comoUsuario(banco.db, outro, tx => tx.query("delete from obedient.digital_identities returning name"))).rows, []);
+    assert.deepEqual((await comoUsuario(banco.db, outro, tx => tx.query("select name from obedient.digital_identities"))).rows, []);
+    await assert.rejects(comoUsuario(banco.db, outro, tx => tx.query("insert into obedient.digital_identities (user_id, mode, name) values ($1,'original','Troca')", [dona])), /row.level security/i);
+  });
+});
