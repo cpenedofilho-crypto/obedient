@@ -5,3 +5,6 @@ export * from "./seguranca.ts";
 export * from "./dado-pessoal.ts";
 export * from "./comprovante.ts";
 export * from "./fetch-seguro.ts";
+export * from "./api-catalog.ts";
+export * from "./api-trust.ts";
+export * from "./api-dados-publicos.ts";
