@@ -23,3 +23,18 @@ test("denied reservation prevents provider dispatch",async()=>{
  await assert.rejects(executeEconomy(auth,new Map([["official",{execute:async()=>{calls++;return {result:"ok",usage:{input:0,output:0}}}}]]),request),/denied/);
  assert.equal(calls,0);
 });
+
+test("settlement failure after confirmed provider response retains reservation without redispatch",async()=>{
+ let dispatched=0,settled=0;
+ const failure=new Error("database unavailable");
+ const auth={reserve:async()=>model,settle:async()=>{settled++;throw failure}};
+ await assert.rejects(executeEconomy(auth,new Map([["official",{execute:async()=>{dispatched++;return {result:"ok",usage:{input:3,output:4}}}}]]),request),
+  (error:unknown)=>error instanceof EconomyReconciliationRequired && error.reservation==="r" && error.modelId==="m" && error.cause===failure);
+ assert.equal(dispatched,1);assert.equal(settled,1);
+});
+test("missing official adapter never dispatches to another provider or settles",async()=>{
+ let dispatched=0,settled=0;
+ const auth={reserve:async()=>model,settle:async()=>{settled++}};
+ await assert.rejects(executeEconomy(auth,new Map([["other",{execute:async()=>{dispatched++;return {result:"ok",usage:{input:0,output:0}}}}]]),request),EconomyReconciliationRequired);
+ assert.equal(dispatched,0);assert.equal(settled,0);
+});
