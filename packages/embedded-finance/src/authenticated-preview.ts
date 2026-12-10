@@ -6,7 +6,13 @@ import type { FinanceContext } from "./authorized-tools.js";
 export function createAuthenticatedFinancePreview(
   authenticate: (request: Request) => Promise<string | null>,
 ) {
-  const sessions = new Map<string, ReturnType<typeof createFinancePreviewSession>>();
+  const sessions = new Map<string, { session: ReturnType<typeof createFinancePreviewSession>; expiresAt: number }>();
+  // Grants expire after 60 seconds; reclaim idle principals after that window.
+  const prune = (now: number) => {
+    for (const [principal, entry] of sessions) {
+      if (entry.expiresAt <= now) sessions.delete(principal);
+    }
+  };
   const deny = () => new Response(JSON.stringify({error:"Not authorized"}), {
     status:401, headers:{"content-type":"application/json","cache-control":"no-store"},
   });
@@ -15,21 +21,26 @@ export function createAuthenticatedFinancePreview(
       let principal: string | null;
       try { principal = await authenticate(request); } catch { return deny(); }
       if (!principal || !principal.trim()) return deny();
-      const session = sessions.get(principal);
-      if (!session) return deny();
-      return session.handle(request);
+      prune(Date.now());
+      const entry = sessions.get(principal);
+      if (!entry) return deny();
+      return entry.session.handle(request);
     },
     approveRonda(context: FinanceContext, id: string) {
       // Trusted host only: context is produced by authenticated human approval.
       if (!context.approvedByHuman || !context.principalId.trim() ||
           !context.scopes.includes("finance:simulate")) throw new Error("Not authorized");
-      let session = sessions.get(context.principalId);
-      if (!session) {
+      const now = Date.now();
+      prune(now);
+      let entry = sessions.get(context.principalId);
+      if (!entry) {
         if (sessions.size >= 100) throw new Error("Preview capacity exceeded");
-        session = createFinancePreviewSession();
-        sessions.set(context.principalId, session);
+        entry = {session: createFinancePreviewSession(), expiresAt: now};
       }
-      return session.approveRonda(context,id);
+      const approval = entry.session.approveRonda(context,id);
+      entry.expiresAt = Date.now() + 60000;
+      sessions.set(context.principalId, entry);
+      return approval;
     },
     revokePrincipal(principal: string) { sessions.delete(principal); },
   };
