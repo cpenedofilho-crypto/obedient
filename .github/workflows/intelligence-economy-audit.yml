@@ -16,3 +16,18 @@ jobs:
           node-version: '22'
       - name: Audit locked dependencies
         run: npm audit --package-lock-only --audit-level=critical
+      - name: Generate candidate lockfile remediation
+        if: failure()
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=critical
+          npm audit --package-lock-only --audit-level=critical
+          git diff -- package.json package-lock.json
+      - name: Preserve candidate lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intelligence-economy-candidate-lockfile
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 3
