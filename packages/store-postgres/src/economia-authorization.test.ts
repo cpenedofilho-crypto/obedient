@@ -76,3 +76,16 @@ test("pending reconciliation inventory is scoped, bounded and excludes finalized
  assert.deepEqual(await a.pending("t"),[]);
  assert.deepEqual((await b.pending("t")).map(r=>r.reservation_id),["other"]);
 });
+
+test("concurrent authorization cannot overcommit the shared tenant budget",async()=>{
+ const a=await setup("auth-race");
+ const requests=Array.from({length:8},(_,i)=>({...request,reservation:"race-"+i}));
+ const results=await Promise.allSettled(requests.map(r=>a.reserve(r)));
+ assert.equal(results.filter(r=>r.status==="fulfilled").length,5);
+ assert.equal(results.filter(r=>r.status==="rejected").length,3);
+ await comoUsuario(banco.db,"auth-race",async tx=>{
+  assert.equal(await new PgEconomyBudget(tx).remaining("t"),0);
+  assert.equal(await new PgEconomyQuota(tx).remaining("t","next"),50);
+ });
+ assert.equal((await a.pending("t")).length,5);
+});
