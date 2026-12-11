@@ -18,15 +18,15 @@ export async function executeEconomy<T>(
   providers: ReadonlyMap<string, OfficialProvider<T>>,
   request: EconomyRequest,
 ): Promise<T> {
-  const model = await authorization.reserve(request);
+  // Snapshot the request before the asynchronous reservation: callers cannot mutate\n  // the tenant, reservation or usage between authorization and dispatch.\n  const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });\n  const model = await authorization.reserve(snapshot);
   try {
     const provider = providers.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
-    const response = await provider.execute(model, request);
-    await authorization.settle(request.tenant, request.reservation, model, response.usage);
+    const response = await provider.execute(model, snapshot);
+    await authorization.settle(snapshot.tenant, snapshot.reservation, model, response.usage);
     return response.result;
   } catch (cause) {
     // Even adapter absence is conservatively retained until reconciled.
-    throw new EconomyReconciliationRequired(request.reservation, model.id, cause);
+    throw new EconomyReconciliationRequired(snapshot.reservation, model.id, cause);
   }
 }
