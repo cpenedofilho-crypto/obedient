@@ -57,3 +57,17 @@ test("caller mutation during reservation cannot change authorized dispatch or se
  }}]]),mutable);
  assert.equal(result,"ok");
 });
+
+test("authorized capability snapshot is independent of mutable catalog",async()=>{
+ const capabilities=["text"];
+ const catalogModel:Model={...model,capabilities};
+ const auth={reserve:async()=>catalogModel,settle:async(_tenant:string,_reservation:string,m:Model)=>{
+  assert.deepEqual(m.capabilities,["text"]);
+ }};
+ await executeEconomy(auth,new Map([["official",{execute:async(m:Model)=>{
+  capabilities.push("other");
+  assert.deepEqual(m.capabilities,["text"]);
+  assert.ok(Object.isFrozen(m.capabilities));
+  return {result:"ok",usage:{input:1,output:1}};
+ }}]]),request);
+});
