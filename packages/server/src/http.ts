@@ -7,6 +7,7 @@
 // a versão nova do app chegue na próxima abertura.
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { Readable } from "node:stream";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,7 @@ async function lerCorpo(req: IncomingMessage): Promise<string | null> {
 
 const ROTAS_DE_SAUDE = new Set(["/health", "/ready", "/metrics"]);
 
-export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLICO): Server {
+export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLICO, whatsappWebhook?: (request: Request) => Promise<Response>): Server {
   return createServer(async (req, res) => {
     const enviar = (r: Resposta) => {
       res.writeHead(r.status, { ...CABECALHOS_DE_SEGURANCA, ...r.headers });
@@ -77,6 +78,20 @@ export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLI
     };
     try {
       const path = req.url ?? "/";
+      if (path.split("?")[0] === "/api/whatsapp/webhook") {
+        if (!whatsappWebhook) return enviar({ status: 404, headers: { "cache-control": "no-store" }, body: "" });
+        try {
+          const method = req.method ?? "GET";
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+          const init: RequestInit & { duplex?: "half" } = { method, headers };
+          if (method === "POST") { init.body = Readable.toWeb(req) as ReadableStream<Uint8Array>; init.duplex = "half"; }
+          const response = await whatsappWebhook(new Request("https://webhook.invalid" + path, init));
+          return enviar({ status: response.status, headers: { "cache-control": "no-store", "content-type": "text/plain", ...(response.headers.has("allow") ? { allow: response.headers.get("allow")! } : {}) }, body: await response.text() });
+        } catch {
+          return enviar({ status: 503, headers: { "cache-control": "no-store" }, body: "" });
+        }
+      }
       // A API, e as rotas de saúde, prontidão e métricas (M5), que não são arquivos do app.
       if (path.startsWith("/api/") || ROTAS_DE_SAUDE.has(path.split("?")[0] ?? "")) {
         const body = await lerCorpo(req);
