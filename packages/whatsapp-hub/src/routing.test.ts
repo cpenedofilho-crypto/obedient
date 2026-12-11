@@ -5,7 +5,7 @@ import { ingest } from "./routing.js";
 import type { Inbound } from "./routing.js";
 
 const bindings = [{tenantId:"a",wabaId:"w1",phoneId:"p1"},{tenantId:"b",wabaId:"w2",phoneId:"p2"}];
-const entry = (wabaId:string,phoneId:string) => ({id:wabaId,changes:[{field:"messages",value:{metadata:{phone_number_id:phoneId},messages:[{id:"m1",from:"synthetic",timestamp:"1",type:"text"}]}}]});
+const entry = (wabaId:string,phoneId:string) => ({id:wabaId,changes:[{field:"messages",value:{metadata:{phone_number_id:phoneId},messages:[{id:"m1",from:"synthetic",timestamp:"1",type:"text",text:{body:"synthetic hello"}}]}}]});
 function fixture(entries:unknown[]) {
   const raw = Buffer.from(JSON.stringify({object:"whatsapp_business_account",entry:entries}));
   const sig = "sha256="+createHmac("sha256","test").update(raw).digest("hex");
@@ -21,6 +21,7 @@ test("routes independent tenants and deduplicates replay",async()=>{
   assert.deepEqual(await ingest(raw,sig,"test",bindings,store),{status:200,inserted:2});
   assert.deepEqual(await ingest(raw,sig,"test",bindings,store),{status:200,inserted:0});
   assert.deepEqual([...rows.values()].map(x=>x.tenantId),["a","b"]);
+  assert.deepEqual([...rows.values()].map(x=>x.textBody),["synthetic hello","synthetic hello"]);
 });
 test("rejects mismatched or ambiguous bindings before any write",async()=>{
   const {raw,sig}=fixture([entry("w1","p1"),entry("w1","p2")]);

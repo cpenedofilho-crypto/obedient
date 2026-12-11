@@ -9,7 +9,7 @@ create table whatsapp_hub.bindings (
 );
 create table whatsapp_hub.inbox (
  tenant_id text not null, waba_id text not null, phone_id text not null,
- message_id text not null, sender text not null, event_timestamp text not null, kind text not null,
+ message_id text not null, sender text not null, event_timestamp text not null, kind text not null, text_body text check (text_body is null or kind = 'text'),
  primary key (tenant_id, phone_id, message_id),
  foreign key (tenant_id, waba_id, phone_id) references whatsapp_hub.bindings (tenant_id, waba_id, phone_id)
 );

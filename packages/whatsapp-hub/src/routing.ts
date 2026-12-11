@@ -1,7 +1,7 @@
 import { verifyWebhook } from "./webhook.js";
 
 export interface Binding { tenantId: string; wabaId: string; phoneId: string }
-export interface Inbound { tenantId: string; wabaId: string; phoneId: string; messageId: string; sender: string; timestamp: string; kind: string }
+export interface Inbound { tenantId: string; wabaId: string; phoneId: string; messageId: string; sender: string; timestamp: string; kind: string; textBody?: string }
 export interface InboxStore {
   /** Must atomically insert using a unique (tenantId, phoneId, messageId) constraint. */
   insertOnce(event: Inbound): Promise<boolean>;
@@ -30,7 +30,7 @@ export async function ingest(raw: Uint8Array, signature: string | null, secret: 
       for (const m of arr(value.messages)) {
         const msg = obj(m), messageId = str(msg.id), sender = str(msg.from), timestamp = str(msg.timestamp), kind = str(msg.type);
         if (!messageId || !sender || !timestamp || !kind) return { status: 400, inserted: 0 };
-        events.push({ tenantId: binding.tenantId, wabaId, phoneId, messageId, sender, timestamp, kind });
+        events.push({ tenantId: binding.tenantId, wabaId, phoneId, messageId, sender, timestamp, kind, ...(kind === "text" && typeof obj(msg.text).body === "string" ? { textBody: str(obj(msg.text).body) } : {}) });
       }
     }
   }
