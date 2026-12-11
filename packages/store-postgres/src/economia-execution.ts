@@ -20,7 +20,7 @@ export async function executeEconomy<T>(
 ): Promise<T> {
   const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });
   const authorizedModel = await authorization.reserve(snapshot);
-  const model: Model = Object.freeze({ ...authorizedModel });
+  const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
   try {
     const provider = providers.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
