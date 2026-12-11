@@ -38,3 +38,22 @@ test("missing official adapter never dispatches to another provider or settles",
  await assert.rejects(executeEconomy(auth,new Map([["other",{execute:async()=>{dispatched++;return {result:"ok",usage:{input:0,output:0}}}}]]),request),EconomyReconciliationRequired);
  assert.equal(dispatched,0);assert.equal(settled,0);
 });
+
+test("caller mutation during reservation cannot change authorized dispatch or settlement",async()=>{
+ const mutable={...request,usage:{...request.usage}};
+ const auth={
+  reserve:async(r:typeof request)=>{
+   assert.equal(r.tenant,"t");
+   mutable.tenant="other";mutable.reservation="other";mutable.usage.output=999;
+   return model;
+  },
+  settle:async(tenant:string,reservation:string)=>{
+   assert.equal(tenant,"t");assert.equal(reservation,"r");
+  }
+ };
+ const result=await executeEconomy(auth,new Map([["official",{execute:async(_m:Model,r:typeof request)=>{
+  assert.equal(r.tenant,"t");assert.equal(r.reservation,"r");assert.equal(r.usage.output,10);
+  return {result:"ok",usage:{input:3,output:4}};
+ }}]]),mutable);
+ assert.equal(result,"ok");
+});
