@@ -57,6 +57,8 @@ export interface ConfigApi extends ConfigPasskey {
   versao?: string | null;
   /** Fontes de eventos externos (eventos-externos.ts). Ausente ou vazio: a rota não existe. */
   eventosExternos?: readonly FonteExterna[];
+  /** Optional trusted onboarding service; must enforce tenant membership. */
+  whatsappOnboarding?: { register(actorId: string, binding: { tenantId: string; wabaId: string; phoneId: string }): Promise<"registered" | "denied" | "conflict"> };
 }
 
 export const COOKIE_OAUTH = "__Host-obedient-oauth";
@@ -210,6 +212,28 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     const atual = await sessaoDo(p);
     if (!atual) return erro(401, "sessao", "entre de novo com a sua passkey");
     const { s, token } = atual;
+
+    if (p.method === "POST" && caminho === "/api/whatsapp/numbers") {
+      if (!cfg.whatsappOnboarding) return erro(404, "rota", "não existe");
+      const l = limite.tentar(`whatsapp:${s.userId}`, limites.acoes);
+      if (!l.ok) return devagar(l.tentarEmS);
+      const input = comCorpo(p);
+      if (!input || typeof input !== "object" || Array.isArray(input)) return erro(400, "cadastro", "dados inválidos");
+      const { tenantId, wabaId, phoneId } = input as Record<string, unknown>;
+      if (typeof tenantId !== "string" || !tenantId || tenantId.length > 128 ||
+          typeof wabaId !== "string" || !/^\d{1,32}$/.test(wabaId) ||
+          typeof phoneId !== "string" || !/^\d{1,32}$/.test(phoneId))
+        return erro(400, "cadastro", "dados inválidos");
+      try {
+        const result = await cfg.whatsappOnboarding.register(s.userId, { tenantId, wabaId, phoneId });
+        if (result === "registered") return json(200, { resultado: result });
+        if (result === "conflict") return erro(409, "cadastro", "cadastro indisponível");
+        return erro(403, "cadastro", "cadastro não autorizado");
+      } catch {
+        return erro(503, "cadastro", "cadastro temporariamente indisponível");
+      }
+    }
+
 
     if (p.method === "GET" && caminho === "/api/painel")
       return json(
