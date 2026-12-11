@@ -18,7 +18,7 @@ export async function executeEconomy<T>(
   providers: ReadonlyMap<string, OfficialProvider<T>>,
   request: EconomyRequest,
 ): Promise<T> {
-  // Snapshot the request before the asynchronous reservation: callers cannot mutate\n  // the tenant, reservation or usage between authorization and dispatch.\n  const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });\n  const model = await authorization.reserve(snapshot);
+  // Snapshot the request before the asynchronous reservation: callers cannot mutate\n  // the tenant, reservation or usage between authorization and dispatch.\n  const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });\n  const model: Model = Object.freeze({ ...await authorization.reserve(snapshot) });
   try {
     const provider = providers.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
