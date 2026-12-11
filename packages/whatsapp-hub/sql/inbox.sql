@@ -25,3 +25,6 @@ create policy inbox_read on whatsapp_hub.inbox for select
 create policy inbox_insert on whatsapp_hub.inbox for insert
  with check (tenant_id = nullif(current_setting('whatsapp_hub.tenant_id', true), ''));
 revoke all on all tables in schema whatsapp_hub from public;
+
+create policy bindings_insert on whatsapp_hub.bindings for insert
+ with check (tenant_id = nullif(current_setting('whatsapp_hub.tenant_id', true), ''));
