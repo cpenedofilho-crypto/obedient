@@ -1,14 +1,15 @@
 import type { Database } from "../../store-postgres/src/db.js";
-import type { Binding, InboxStore, Inbound } from "./routing.js";
+import type { Binding, BindingResolver, InboxStore, Inbound } from "./routing.js";
 import { PostgresInbox } from "./postgres.js";
 
 /** Bindings must come from a trusted server registry, never request input.
  * Database credentials must use a non-owner role without BYPASSRLS.
  */
 export class TenantInbox implements InboxStore {
-  constructor(private readonly db: Database, private readonly bindings: readonly Binding[]) {}
+  constructor(private readonly db: Database, private readonly bindings: readonly Binding[] | BindingResolver) {}
   async insertOnce(event: Inbound): Promise<boolean> {
-    const matches = this.bindings.filter(b => b.phoneId === event.phoneId && b.wabaId === event.wabaId);
+    const candidates = typeof this.bindings === "function" ? await this.bindings(event.wabaId, event.phoneId) : this.bindings;
+    const matches = candidates.filter(b => b.phoneId === event.phoneId && b.wabaId === event.wabaId);
     if (matches.length !== 1 || matches[0]?.tenantId !== event.tenantId || !event.tenantId) {
       throw new Error("Unauthorized WhatsApp binding");
     }
