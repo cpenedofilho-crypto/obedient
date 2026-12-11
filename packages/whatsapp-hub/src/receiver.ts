@@ -1,19 +1,19 @@
 import type { Database } from "../../store-postgres/src/db.js";
-import { ingest, type Binding } from "./routing.js";
+import { ingest, type Binding, type BindingResolver } from "./routing.js";
 import { TenantInbox } from "./tenant-store.js";
 import { verifyChallenge } from "./webhook.js";
 
 export interface ReceiverConfig {
   appSecret: string;
   verifyToken: string;
-  bindings: readonly Binding[];
+  bindings: readonly Binding[] | BindingResolver;
   db: Database;
 }
 
 /** Fetch-compatible handler; mount only on the dedicated webhook route. */
 export function createReceiver(config: ReceiverConfig) {
   if (!config.appSecret || !config.verifyToken) throw new Error("Missing webhook configuration");
-  const bindings = config.bindings.map(b => ({...b}));
+  const bindings = typeof config.bindings === "function" ? config.bindings : config.bindings.map(b => ({...b}));
   const store = new TenantInbox(config.db, bindings);
   return async (request: Request): Promise<Response> => {
     if (request.method === "GET") {
