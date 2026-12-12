@@ -50,6 +50,7 @@ test("HTTP receiver resolves newly registered numbers without restart using rest
   try {
     await db.exec(await readFile(new URL("../../whatsapp-hub/sql/inbox.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../../whatsapp-hub/sql/routing-role.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../../whatsapp-hub/sql/router-guard-upgrade.sql", import.meta.url), "utf8"));
     await db.exec("create role hub_http_runtime nologin; grant usage on schema whatsapp_hub to hub_http_runtime; grant select on whatsapp_hub.bindings to hub_http_runtime; grant select,insert on whatsapp_hub.inbox to hub_http_runtime");
     // Emulate separate restricted connections with transaction-local roles.
     const scoped = (role: "whatsapp_hub_router" | "hub_http_runtime"): import("../../store-postgres/src/db.js").Database => ({
@@ -80,6 +81,9 @@ test("HTTP receiver resolves newly registered numbers without restart using rest
       assert.equal(await post("123","456","m1"),200);
       assert.equal(await post("123","456","m1"),200);
       assert.equal(await post("789","999","m1"),200);
+      // Concurrent redelivery must not create additional rows.
+      assert.deepEqual(await Promise.all([post("123","456","m1"), post("789","999","m1")]), [200,200]);
+      assert.equal(await post("123","999","m2"),403);
       await db.exec("delete from whatsapp_hub.bindings where phone_id='555'");
       assert.equal(await post("123","555","m2"),403);
       for (const tenant of ["a","b"]) {
