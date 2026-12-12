@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { executeEconomy, EconomyReconciliationRequired } from "./economia-execution.ts";
+import { executeEconomy, EconomyReconciliationRequired, EconomyUsageLimitExceeded } from "./economia-execution.ts";
 import type { Model } from "../../intelligence-economy/src/index.ts";
 const model: Model = { id:"m", provider:"official", authorized:true, quality:8, capabilities:["text"], inputMicrosPerMillion:1, outputMicrosPerMillion:1 };
 const request={tenant:"t",reservation:"r",capability:"text",minQuality:5,usage:{input:10,output:10},maxMicros:100};
@@ -96,3 +96,18 @@ test("concurrent duplicate reservation denial cannot dispatch a second provider 
  assert.equal(results.filter(r=>r.status==="rejected").length,1);
  assert.equal(dispatched,1);
 });
+
+for (const usage of [{input:11,output:4},{input:3,output:11}]) {
+ test("confirmed excess usage is settled exactly once and never returned or retried: "+JSON.stringify(usage),async()=>{
+  let dispatched=0;
+  const charges:unknown[]=[];
+  const auth={reserve:async()=>model,settle:async(tenant:string,reservation:string,m:Model,actual:typeof usage)=>{
+   charges.push({tenant,reservation,model:m.id,actual});
+  }};
+  await assert.rejects(executeEconomy(auth,new Map([["official",{execute:async()=>{
+   dispatched++;return {result:"must not escape",usage};
+  }}]]),request),(error:unknown)=>error instanceof EconomyUsageLimitExceeded && error.reservation==="r" && error.modelId==="m");
+  assert.equal(dispatched,1);
+  assert.deepEqual(charges,[{tenant:"t",reservation:"r",model:"m",actual:usage}]);
+ });
+}
