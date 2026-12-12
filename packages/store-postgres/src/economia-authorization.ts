@@ -19,7 +19,10 @@ function units(usage: Usage): number {
 export class EconomyAuthorization {
  constructor(private readonly db: Database, private readonly userId: string, private readonly models: readonly Model[]) {}
  async reserve(request: EconomyRequest): Promise<Model> {
-  const candidates=route(this.models,request);
+  const snapshot=Object.freeze({...request,usage:Object.freeze({...request.usage})});
+  request=snapshot;
+  const catalog=this.models.map(model=>Object.freeze({...model,capabilities:Object.freeze([...model.capabilities])}));
+  const candidates=route(catalog,request);
   const count=units(request.usage);
   return comoUsuario(this.db,this.userId,async tx=>{
    const budget=new PgEconomyBudget(tx), quota=new PgEconomyQuota(tx);
