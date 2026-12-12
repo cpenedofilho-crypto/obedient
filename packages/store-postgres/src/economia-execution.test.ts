@@ -71,3 +71,28 @@ test("authorized capability snapshot is independent of mutable catalog",async()=
   return {result:"ok",usage:{input:1,output:1}};
  }}]]),request);
 });
+
+test("concurrent duplicate reservation denial cannot dispatch a second provider call",async()=>{
+ const held=new Set<string>();
+ let dispatched=0;
+ const auth={
+  reserve:async(r:typeof request)=>{
+   const key=JSON.stringify([r.tenant,r.reservation]);
+   if(held.has(key)) throw new Error("duplicate reservation");
+   held.add(key);
+   return model;
+  },
+  settle:async()=>{}
+ };
+ const providers=new Map([["official",{execute:async()=>{
+  dispatched++;
+  return {result:"ok",usage:{input:1,output:1}};
+ }}]]);
+ const results=await Promise.allSettled([
+  executeEconomy(auth,providers,request),
+  executeEconomy(auth,providers,request)
+ ]);
+ assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+ assert.equal(results.filter(r=>r.status==="rejected").length,1);
+ assert.equal(dispatched,1);
+});
