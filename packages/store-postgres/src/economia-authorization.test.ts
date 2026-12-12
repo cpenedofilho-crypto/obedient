@@ -89,3 +89,27 @@ test("concurrent authorization cannot overcommit the shared tenant budget",async
  });
  assert.equal((await a.pending("t")).length,5);
 });
+
+test("authorization snapshots mutable request and model prices before asynchronous work",async()=>{
+ const u="auth-snapshot";
+ await setup(u);
+ const mutableModel={...next,capabilities:["text"]};
+ const a=new EconomyAuthorization(banco.db,u,[mutableModel]);
+ const mutableRequest={...request,usage:{...request.usage}};
+ const pending=a.reserve(mutableRequest);
+ mutableRequest.tenant="other";
+ mutableRequest.reservation="changed";
+ mutableRequest.usage.input=99;
+ mutableModel.inputMicrosPerMillion=0;
+ mutableModel.capabilities.length=0;
+ const chosen=await pending;
+ assert.equal(chosen.id,"next");
+ assert.equal(chosen.inputMicrosPerMillion,2000000);
+ assert.deepEqual(chosen.capabilities,["text"]);
+ assert.deepEqual((await a.pending("t")).map(r=>r.reservation_id),["r"]);
+ await comoUsuario(banco.db,u,async tx=>{
+  assert.equal(await new PgEconomyBudget(tx).remaining("t"),80);
+  assert.equal(await new PgEconomyQuota(tx).remaining("t","next"),90);
+ });
+ await a.settle("t","r",chosen,{input:8,output:0});
+});
