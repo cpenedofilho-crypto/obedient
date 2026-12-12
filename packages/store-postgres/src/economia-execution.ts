@@ -4,7 +4,14 @@ import type { EconomyAuthorization, EconomyRequest } from "./economia-authorizat
 
 export interface OfficialProvider<T> {
   // Server-owned adapter for an authorized official API. Must disable implicit retries.
+  // Enforce request.usage.output as the provider's hard output-token cap and
+  // reject inputs exceeding request.usage.input before dispatch.
   execute(model: Model, request: EconomyRequest): Promise<{ result: T; usage: Usage }>;
+}
+export class EconomyUsageLimitExceeded extends Error {
+  constructor(readonly reservation: string, readonly modelId: string) {
+    super("Confirmed provider usage exceeded authorized bounds; charge settled");
+  }
 }
 export class EconomyReconciliationRequired extends Error {
   constructor(readonly reservation: string, readonly modelId: string, cause: unknown) {
@@ -25,9 +32,16 @@ export async function executeEconomy<T>(
     const provider = providers.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
     const response = await provider.execute(model, snapshot);
-    await authorization.settle(snapshot.tenant, snapshot.reservation, model, response.usage);
+    const actual = Object.freeze({ ...response.usage });
+    await authorization.settle(snapshot.tenant, snapshot.reservation, model, actual);
+    // Record confirmed charges even when an adapter violates its authorized bounds.
+    // Do not return an apparently successful result or retry a billed request.
+    if (actual.input > snapshot.usage.input || actual.output > snapshot.usage.output) {
+      throw new EconomyUsageLimitExceeded(snapshot.reservation, model.id);
+    }
     return response.result;
   } catch (cause) {
+    if (cause instanceof EconomyUsageLimitExceeded) throw cause;
     // Even adapter absence is conservatively retained until reconciled.
     throw new EconomyReconciliationRequired(snapshot.reservation, model.id, cause);
   }
