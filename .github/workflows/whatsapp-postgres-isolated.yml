@@ -1,0 +1,60 @@
+name: WhatsApp isolated PostgreSQL
+on:
+  pull_request:
+    paths:
+      - 'packages/whatsapp-hub/sql/**'
+      - '.github/workflows/whatsapp-postgres-isolated.yml'
+permissions:
+  contents: read
+jobs:
+  router-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: whatsapp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply pilot schema and repeat upgrade
+        env:
+          PGPASSWORD: synthetic-test-only
+        run: |
+          set -eu
+          export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=whatsapp_test
+          cd packages/whatsapp-hub/sql
+          psql -X -v ON_ERROR_STOP=1 -f inbox.sql -f routing-role.sql
+          psql -X -v ON_ERROR_STOP=1 -c "DROP POLICY IF EXISTS bindings_router_guard ON whatsapp_hub.bindings; INSERT INTO whatsapp_hub.bindings VALUES ('a','w1','p1'),('b','w2','p2');"
+          psql -X -v ON_ERROR_STOP=1 -f router-guard-upgrade.sql -f router-guard-upgrade.sql
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE whatsapp_hub_router;
+          SET whatsapp_hub.tenant_id = 'a';
+          SET whatsapp_hub.lookup_waba = 'w2';
+          SET whatsapp_hub.lookup_phone = 'p2';
+          DO $$ BEGIN
+            IF (SELECT array_agg(phone_id) FROM whatsapp_hub.bindings) IS DISTINCT FROM ARRAY['p2'] THEN
+              RAISE EXCEPTION 'valid binding or residual tenant isolation failed';
+            END IF;
+          END $$;
+          SET whatsapp_hub.lookup_waba = 'w1';
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM whatsapp_hub.bindings) THEN RAISE EXCEPTION 'mismatched binding leaked'; END IF;
+          END $$;
+          SET whatsapp_hub.lookup_waba = 'w2';
+          RESET whatsapp_hub.lookup_phone;
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM whatsapp_hub.bindings) THEN RAISE EXCEPTION 'missing phone leaked'; END IF;
+          END $$;
+          SET whatsapp_hub.lookup_phone = 'p2';
+          RESET whatsapp_hub.lookup_waba;
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM whatsapp_hub.bindings) THEN RAISE EXCEPTION 'missing WABA leaked'; END IF;
+          END $$;
+          SQL
