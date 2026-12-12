@@ -5,6 +5,7 @@ import { bancoDeTeste, type BancoDeTeste } from "./banco-de-teste.ts";
 import { comoUsuario } from "./sessao.ts";
 import { PgEconomyBudget } from "./economia.ts";
 import { PgEconomyQuota } from "./economia-quota.ts";
+import { executeEconomy } from "./economia-execution.ts";
 import { EconomyAuthorization } from "./economia-authorization.ts";
 import type { Model } from "../../intelligence-economy/src/index.ts";
 
@@ -55,4 +56,23 @@ test("duplicate concurrent reservation rolls back and cannot cross user or tenan
   assert.deepEqual(await balances(user, "a"), [96, 96]);
   assert.deepEqual(await balances(other, "a"), [90, 90]);
   assert.deepEqual(await balances(user, "b"), [90, 90]);
+});
+
+test("executor dispatches only once with concurrent database-backed duplicate reservations", async () => {
+  const user = "economy-executor-race";
+  await configure(user, "a", 100, 100);
+  const auth = new EconomyAuthorization(banco.db, user, [model]);
+  let dispatched = 0;
+  const providers = new Map([["official", { execute: async () => {
+    dispatched++;
+    return { result: "ok", usage: { input: 4, output: 0 } };
+  }}]]);
+  const results = await Promise.allSettled([
+    executeEconomy(auth, providers, request),
+    executeEconomy(auth, providers, request),
+  ]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(dispatched, 1);
+  assert.deepEqual(await balances(user, "a"), [96, 96]);
+  assert.equal((await auth.pending("a")).length, 0);
 });
