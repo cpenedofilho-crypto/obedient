@@ -27,3 +27,25 @@ test("provider failure never claims a number", async () => {
     { claim: async () => { assert.fail("must not claim"); } });
   await assert.rejects(service.register("a", { tenantId: "a", wabaId: "123", phoneId: "456" }), /unavailable/);
 });
+
+test("malformed registration never reaches authorization, provider or registry", async () => {
+  const service = new NumberOnboarding(
+    async () => { assert.fail("must not authorize"); },
+    { verifyBinding: async () => { assert.fail("must not verify"); } },
+    { claim: async () => { assert.fail("must not claim"); } },
+  );
+  const binding = { tenantId: "a", wabaId: "123", phoneId: "456" };
+  assert.equal(await service.register("", binding), "denied");
+  for (const invalid of [{ ...binding, tenantId: "" }, { ...binding, wabaId: "123/456" }, { ...binding, phoneId: "456?x=1" }]) {
+    assert.equal(await service.register("a", invalid), "denied");
+  }
+});
+
+test("authorization failure cannot reach provider or registry", async () => {
+  const service = new NumberOnboarding(
+    async () => { throw new Error("authorization unavailable"); },
+    { verifyBinding: async () => { assert.fail("must not verify"); } },
+    { claim: async () => { assert.fail("must not claim"); } },
+  );
+  await assert.rejects(service.register("a", { tenantId: "a", wabaId: "123", phoneId: "456" }), /authorization unavailable/);
+});
