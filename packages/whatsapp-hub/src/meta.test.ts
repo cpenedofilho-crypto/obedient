@@ -25,3 +25,32 @@ test("rejects unknown numbers, invalid IDs and sanitizes provider errors", async
   const failing = new MetaCloud("v23.0", async () => "synthetic-token", async () => {throw new Error("secret detail");});
   await assert.rejects(failing.verifyBinding(binding), /^Error: Meta binding verification failed$/);
 });
+
+test("fails closed on Meta HTTP errors and malformed payloads", async () => {
+  for (const status of [401, 403, 429, 500]) {
+    const api = new MetaCloud("v23.0", async () => "synthetic-token", async () => Response.json({error:{message:"synthetic-token"}}, {status}));
+    await assert.rejects(api.verifyBinding(binding), /^Error: Meta binding verification failed$/);
+  }
+  const malformed = new MetaCloud("v23.0", async () => "synthetic-token", async () => Response.json({data:{id:"456"}}));
+  await assert.rejects(malformed.verifyBinding(binding), /^Error: Meta binding verification failed$/);
+});
+test("rejects missing credentials and invalid bindings without network calls", async () => {
+  let resolutions = 0;
+  const api = new MetaCloud("v23.0", async () => { resolutions++; return ""; }, async () => { assert.fail("unexpected network call"); });
+  assert.equal(await api.verifyBinding({...binding,phoneId:"../456"}), false);
+  assert.equal(await api.verifyBinding({...binding,tenantId:""}), false);
+  assert.equal(resolutions, 0);
+  await assert.rejects(api.verifyBinding(binding), /Meta credential unavailable/);
+  assert.equal(resolutions, 1);
+});
+test("rejects repeated or absent pagination cursors", async () => {
+  for (const after of [undefined, "repeat"]) {
+    let calls = 0;
+    const api = new MetaCloud("v23.0", async () => "synthetic-token", async () => {
+      calls++;
+      return Response.json({data:[],paging:{next:"https://invalid.example",cursors:{after}}});
+    });
+    await assert.rejects(api.verifyBinding(binding), /Invalid Meta pagination/);
+    assert.equal(calls, after ? 2 : 1);
+  }
+});
