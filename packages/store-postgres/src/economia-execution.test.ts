@@ -111,3 +111,22 @@ for (const usage of [{input:11,output:4},{input:3,output:11}]) {
   assert.deepEqual(charges,[{tenant:"t",reservation:"r",model:"m",actual:usage}]);
  });
 }
+
+
+test("invalid or missing hard token ceilings fail closed before reserving or dispatching",async()=>{
+ let reserved=0,dispatched=0;
+ const auth={reserve:async()=>{reserved++;return model},settle:async()=>{}};
+ const providers=new Map([["official",{execute:async()=>{dispatched++;return {result:"ok",usage:{input:1,output:1}}}}]]);
+ for(const usage of [
+  {input:10,output:0},
+  {input:-1,output:10},
+  {input:10,output:-1},
+  {input:NaN,output:10},
+  {input:10,output:Infinity},
+  {input:Number.MAX_SAFE_INTEGER,output:10},
+  {input:1.5,output:10},
+ ]){
+  await assert.rejects(executeEconomy(auth,providers,{...request,usage}),/Invalid provider token limits/);
+ }
+ assert.equal(reserved,0);assert.equal(dispatched,0);
+});
