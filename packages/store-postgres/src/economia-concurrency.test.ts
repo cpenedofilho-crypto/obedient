@@ -67,9 +67,12 @@ test("executor dispatches only once with concurrent database-backed duplicate re
     dispatched++;
     return { result: "ok", usage: { input: 4, output: 0 } };
   }}]]);
+  // Paid dispatch requires a positive hard output ceiling; keep the reservation
+  // at ten units so the existing budget and quota assertions remain meaningful.
+  const dispatchRequest = { ...request, usage: { input: 9, output: 1 } };
   const results = await Promise.allSettled([
-    executeEconomy(auth, providers, request),
-    executeEconomy(auth, providers, request),
+    executeEconomy(auth, providers, dispatchRequest),
+    executeEconomy(auth, providers, dispatchRequest),
   ]);
   assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
   assert.equal(dispatched, 1);
