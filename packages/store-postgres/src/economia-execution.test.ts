@@ -130,3 +130,16 @@ test("invalid or missing hard token ceilings fail closed before reserving or dis
  }
  assert.equal(reserved,0);assert.equal(dispatched,0);
 });
+
+ test("tenant-scoped reservations permit identical identifiers without cross-tenant settlement",async()=>{
+ const held=new Set<string>();
+ const settled:string[]=[];
+ const auth={reserve:async(r:typeof request)=>{
+  const key=JSON.stringify([r.tenant,r.reservation]);
+  if(held.has(key)) throw new Error("duplicate");
+  held.add(key);return model;
+ },settle:async(tenant:string,reservation:string)=>{settled.push(JSON.stringify([tenant,reservation]));}};
+ const providers=new Map([["official",{execute:async(_m:Model,r:typeof request)=>({result:r.tenant,usage:{input:1,output:1}})}]]);
+ assert.deepEqual(await Promise.all([executeEconomy(auth,providers,request),executeEconomy(auth,providers,{...request,tenant:"other"})]),["t","other"]);
+ assert.deepEqual(settled.sort(),[JSON.stringify(["other","r"]),JSON.stringify(["t","r"])].sort());
+ });
