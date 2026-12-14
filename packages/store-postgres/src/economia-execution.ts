@@ -25,6 +25,13 @@ export async function executeEconomy<T>(
   providers: ReadonlyMap<string, OfficialProvider<T>>,
   request: EconomyRequest,
 ): Promise<T> {
+  // Fail closed before any reservation or paid provider dispatch. A caller-provided
+  // token ceiling must be a finite non-negative integer within safe JS range.
+  const { input, output } = request.usage;
+  if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0 ||
+      !Number.isSafeInteger(input + output) || output === 0) {
+    throw new Error("Invalid provider token limits");
+  }
   const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });
   const authorizedModel = await authorization.reserve(snapshot);
   const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
