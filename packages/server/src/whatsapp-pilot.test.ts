@@ -9,13 +9,43 @@ import { PGlite } from "@electric-sql/pglite";
 import { dePglite } from "../../store-postgres/src/banco-de-teste.ts";
 import { migrate } from "../../store-postgres/src/migrate.ts";
 import type { Database } from "../../store-postgres/src/db.js";
-import { postgresBindingResolver } from "../../whatsapp-hub/src/binding-resolver.js";
 import { createPostgresOnboarding } from "../../whatsapp-hub/src/onboarding-postgres.js";
-import { createReceiver } from "../../whatsapp-hub/src/receiver.js";
+import { whatsappPilotInbound } from "./whatsapp-pilot-inbound.ts";
 import { AutenticadorDeTeste } from "./autenticador-de-teste.ts";
 import { criarApi } from "./api.ts";
 import { PUBLICO, servidorHttp } from "./http.ts";
 import { Passkeys } from "./passkeys.ts";
+
+const pilotEnv = {
+  OBEDIENT_WHATSAPP_PILOT_INBOUND: "ligado",
+  OBEDIENT_WHATSAPP_PILOT_ENVIRONMENT_ID: "synthetic-environment",
+  RAILWAY_ENVIRONMENT_ID: "synthetic-environment",
+  RAILWAY_ENVIRONMENT_NAME: "homologacao",
+  OBEDIENT_WHATSAPP_PILOT_WABA_ID: "123",
+  OBEDIENT_WHATSAPP_PILOT_PHONE_ID: "456",
+  OBEDIENT_WHATSAPP_PILOT_TENANT_ID: "synthetic-school",
+  OBEDIENT_WHATSAPP_PILOT_SENDER_ID: "10000000001",
+  OBEDIENT_WHATSAPP_PILOT_TEST_TEXT: "synthetic hello",
+  OBEDIENT_WHATSAPP_PILOT_APP_SECRET: "synthetic-hub-test",
+  OBEDIENT_WHATSAPP_PILOT_VERIFY_TOKEN: "synthetic-verification",
+  OBEDIENT_WHATSAPP_PILOT_ROUTER_DATABASE_URL: "postgres://hub_piloto_router@pilot.railway.internal/obedient_piloto",
+  OBEDIENT_WHATSAPP_PILOT_INBOX_DATABASE_URL: "postgres://hub_piloto_inbox@pilot.railway.internal/obedient_piloto",
+};
+
+test("pilot startup stays off unless explicitly configured for the isolated environment", () => {
+  const unopened = () => assert.fail("database must not open");
+  assert.equal(whatsappPilotInbound({}, unopened), undefined);
+  assert.throws(() => whatsappPilotInbound({ ...pilotEnv, RAILWAY_ENVIRONMENT_NAME: "production" }, unopened), /homologação/);
+  assert.throws(() => whatsappPilotInbound({ ...pilotEnv, RAILWAY_ENVIRONMENT_ID: "another-environment" }, unopened), /homologação/);
+  assert.throws(() => whatsappPilotInbound({
+    ...pilotEnv,
+    OBEDIENT_WHATSAPP_PILOT_INBOX_DATABASE_URL: "postgres://hub_piloto_inbox@other.railway.internal/obedient_piloto",
+  }, unopened), /mesmo banco isolado/);
+  assert.throws(() => whatsappPilotInbound({
+    ...pilotEnv,
+    OBEDIENT_WHATSAPP_PILOT_INBOX_DATABASE_URL: pilotEnv.OBEDIENT_WHATSAPP_PILOT_ROUTER_DATABASE_URL,
+  }, unopened), /contas restritas distintas/);
+});
 
 test("synthetic WhatsApp pilot: authenticated registration feeds a deduplicated HTTP inbox", async () => {
   const lite = new PGlite();
@@ -55,10 +85,9 @@ test("synthetic WhatsApp pilot: authenticated registration feeds a deduplicated 
         return Response.json({ data: [{ id: binding.phoneId }] });
       },
     });
-    const receiver = createReceiver({
-      appSecret: configSecret, verifyToken: "synthetic-verification", db: runtime,
-      bindings: postgresBindingResolver(scoped("whatsapp_hub_router")),
-    });
+    const receiver = whatsappPilotInbound(pilotEnv, key =>
+      key === "OBEDIENT_WHATSAPP_PILOT_ROUTER_DATABASE_URL" ? scoped("whatsapp_hub_router") : runtime);
+    assert.ok(receiver);
     const api = criarApi(db, { rpName: "OBEDIENT", rpId, origin, whatsappOnboarding: onboarding }, clock);
     const server = servidorHttp(api, PUBLICO, receiver);
     server.listen(0, "127.0.0.1");
@@ -87,15 +116,19 @@ test("synthetic WhatsApp pilot: authenticated registration feeds a deduplicated 
         { tenant_id: binding.tenantId, waba_id: binding.wabaId, phone_id: binding.phoneId },
       ]);
 
-      const body = JSON.stringify({
-        object: "whatsapp_business_account",
-        entry: [{ id: binding.wabaId, changes: [{ field: "messages", value: {
-          metadata: { phone_number_id: binding.phoneId },
-          messages: [{ id: "synthetic-message", from: "synthetic-sender", timestamp: "1", type: "text", text: { body: "synthetic hello" } }],
-        } }] }],
-      });
-      const sig = "sha256=" + createHmac("sha256", configSecret).update(body).digest("hex");
-      const receive = () => fetch(base + "/api/whatsapp/webhook", { method: "POST", body, headers: { "x-hub-signature-256": sig } });
+      const receive = (sender = "10000000001", message = "synthetic hello", id = "synthetic-message") => {
+        const body = JSON.stringify({
+          object: "whatsapp_business_account",
+          entry: [{ id: binding.wabaId, changes: [{ field: "messages", value: {
+            metadata: { phone_number_id: binding.phoneId },
+            messages: [{ id, from: sender, timestamp: "1", type: "text", text: { body: message } }],
+          } }] }],
+        });
+        const sig = "sha256=" + createHmac("sha256", configSecret).update(body).digest("hex");
+        return fetch(base + "/api/whatsapp/webhook", { method: "POST", body, headers: { "x-hub-signature-256": sig } });
+      };
+      assert.equal((await receive("10000000002", "synthetic hello", "ignored-sender")).status, 200);
+      assert.equal((await receive("10000000001", "unrelated synthetic message", "ignored-text")).status, 200);
       assert.equal((await receive()).status, 200);
       assert.equal((await receive()).status, 200);
       assert.deepEqual((await db.query("select tenant_id, phone_id, message_id, text_body from whatsapp_hub.inbox")).rows, [

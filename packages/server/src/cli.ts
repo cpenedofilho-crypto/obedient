@@ -64,7 +64,8 @@ import { agendarMissoes } from "./agendador.ts";
 import { executorDeMissoes } from "./executor.ts";
 import { criarApi } from "./api.ts";
 import { lerFontesExternas } from "./eventos-externos.ts";
-import { servidorHttp } from "./http.ts";
+import { PUBLICO, servidorHttp } from "./http.ts";
+import { whatsappPilotInbound } from "./whatsapp-pilot-inbound.ts";
 import { versaoDoAmbiente } from "./saude.ts";
 import { liberarParadaGeral, ligarParadaGeral, verParadaGeral } from "./parada.ts";
 import { Passkeys } from "./passkeys.ts";
@@ -248,7 +249,8 @@ async function main(argv: string[]) {
     const externos = lerFontesExternas(process.env);
     for (const a of externos.avisos) console.log(`eventos externos: ${a}`);
     if (externos.fontes.length) console.log(`eventos externos ligados: ${externos.fontes.map((f) => f.fonte).join(", ")}`);
-    servidorHttp(criarApi(db, { rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
+    const whatsAppPilot = whatsappPilotInbound(process.env, key => banco(key).db);
+    servidorHttp(criarApi(db, { rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) }), PUBLICO, whatsAppPilot).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
     return;
   }
   throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");
