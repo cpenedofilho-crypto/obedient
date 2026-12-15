@@ -143,3 +143,14 @@ test("invalid or missing hard token ceilings fail closed before reserving or dis
  assert.deepEqual(await Promise.all([executeEconomy(auth,providers,request),executeEconomy(auth,providers,{...request,tenant:"other"})]),["t","other"]);
  assert.deepEqual(settled.sort(),[JSON.stringify(["other","r"]),JSON.stringify(["t","r"])].sort());
  });
+
+test("invalid confirmed usage retains reservation without settlement or retry", async () => {
+  for (const usage of [{input:NaN,output:1},{input:1,output:-1},{input:1.5,output:1},{input:1,output:Infinity},{input:Number.MAX_SAFE_INTEGER,output:1}]) {
+    let dispatched=0, settled=0;
+    const auth={reserve:async()=>model,settle:async()=>{settled++}};
+    const providers=new Map([["official",{execute:async()=>{dispatched++;return {result:"invalid",usage}}}]]);
+    await assert.rejects(executeEconomy(auth,providers,request),EconomyReconciliationRequired);
+    assert.equal(dispatched,1);
+    assert.equal(settled,0);
+  }
+});
