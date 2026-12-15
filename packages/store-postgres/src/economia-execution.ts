@@ -40,6 +40,11 @@ export async function executeEconomy<T>(
     if (!provider) throw new Error("Official provider adapter unavailable");
     const response = await provider.execute(model, snapshot);
     const actual = Object.freeze({ ...response.usage });
+    if (!Number.isSafeInteger(actual.input) || actual.input < 0 ||
+        !Number.isSafeInteger(actual.output) || actual.output < 0 ||
+        !Number.isSafeInteger(actual.input + actual.output)) {
+      throw new Error("Invalid confirmed provider usage");
+    }
     await authorization.settle(snapshot.tenant, snapshot.reservation, model, actual);
     // Record confirmed charges even when an adapter violates its authorized bounds.
     // Do not return an apparently successful result or retry a billed request.
