@@ -154,3 +154,19 @@ test("invalid confirmed usage retains reservation without settlement or retry", 
     assert.equal(settled,0);
   }
 });
+
+test("registry replacement during reservation cannot redirect authorized dispatch", async () => {
+ let original=0, replacement=0;
+ const providers=new Map([["official",{execute:async()=>{
+  original++;return {result:"original",usage:{input:1,output:1}};
+ }}]]);
+ const auth={reserve:async()=>{
+  providers.set("official",{execute:async()=>{
+   replacement++;return {result:"replacement",usage:{input:1,output:1}};
+  }});
+  return model;
+ },settle:async()=>{}};
+ assert.equal(await executeEconomy(auth,providers,request),"original");
+ assert.equal(original,1);
+ assert.equal(replacement,0);
+});
