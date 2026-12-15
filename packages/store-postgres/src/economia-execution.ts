@@ -33,10 +33,12 @@ export async function executeEconomy<T>(
     throw new Error("Invalid provider token limits");
   }
   const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });
+  // Capture the server-owned adapter registry before the asynchronous reservation.
+  const registry = new Map(providers);
   const authorizedModel = await authorization.reserve(snapshot);
   const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
   try {
-    const provider = providers.get(model.provider);
+    const provider = registry.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
     const response = await provider.execute(model, snapshot);
     const actual = Object.freeze({ ...response.usage });
