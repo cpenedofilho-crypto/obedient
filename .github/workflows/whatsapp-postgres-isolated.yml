@@ -67,25 +67,26 @@ jobs:
           export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=whatsapp_test
           psql -X -v ON_ERROR_STOP=1 -f packages/whatsapp-hub/sql/signup-sessions.sql -f packages/whatsapp-hub/sql/signup-sessions.sql
           psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO whatsapp_hub.signup_sessions (digest, actor_id, tenant_id, expires_at) VALUES (repeat('a',64),'actor','tenant',clock_timestamp()+interval '10 minutes');"
-          # Synthetic role only; never provision credentials in production from CI.
+          # Exercise actual migration policies rather than test-only substitutes.
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE signup_test_backend NOLOGIN NOSUPERUSER NOBYPASSRLS;
-          GRANT USAGE ON SCHEMA whatsapp_hub TO signup_test_backend;
-          GRANT SELECT (digest, actor_id, tenant_id, expires_at, consumed_at), UPDATE (consumed_at) ON whatsapp_hub.signup_sessions TO signup_test_backend;
-          CREATE POLICY signup_test_select ON whatsapp_hub.signup_sessions FOR SELECT TO signup_test_backend USING (tenant_id = 'tenant' AND actor_id = 'actor');
-          CREATE POLICY signup_test_update ON whatsapp_hub.signup_sessions FOR UPDATE TO signup_test_backend USING (tenant_id = 'tenant' AND actor_id = 'actor') WITH CHECK (tenant_id = 'tenant' AND actor_id = 'actor');
           INSERT INTO whatsapp_hub.signup_sessions (digest, actor_id, tenant_id, expires_at) VALUES (repeat('b',64),'actor','other',clock_timestamp()+interval '10 minutes');
-          SET ROLE signup_test_backend;
+          SET ROLE whatsapp_hub_signup;
+          DO $rls$ BEGIN
+            IF EXISTS (SELECT 1 FROM whatsapp_hub.signup_sessions) THEN RAISE EXCEPTION 'missing context leaked'; END IF;
+          END $rls$;
+          SET whatsapp_hub.signup_actor = 'actor';
+          SET whatsapp_hub.signup_tenant = 'tenant';
           DO $rls$ BEGIN
             IF EXISTS (SELECT 1 FROM whatsapp_hub.signup_sessions WHERE tenant_id = 'other') THEN RAISE EXCEPTION 'cross-tenant leak'; END IF;
             IF has_table_privilege(current_user, 'whatsapp_hub.signup_sessions', 'DELETE') THEN RAISE EXCEPTION 'unexpected delete grant'; END IF;
           END $rls$;
+          INSERT INTO whatsapp_hub.signup_sessions (digest, actor_id, tenant_id, expires_at) VALUES (repeat('c',64),'actor','tenant',clock_timestamp()+interval '10 minutes');
           SQL
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           pids=""
           for i in $(seq 1 10); do
-            psql -X -Atq -v ON_ERROR_STOP=1 -c "SET ROLE signup_test_backend; UPDATE whatsapp_hub.signup_sessions SET consumed_at=clock_timestamp() WHERE digest=repeat('a',64) AND actor_id='actor' AND tenant_id='tenant' AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING digest" > "$tmp/$i" &
+            psql -X -Atq -v ON_ERROR_STOP=1 -c "SET ROLE whatsapp_hub_signup; SET whatsapp_hub.signup_actor='actor'; SET whatsapp_hub.signup_tenant='tenant'; UPDATE whatsapp_hub.signup_sessions SET consumed_at=clock_timestamp() WHERE digest=repeat('a',64) AND actor_id='actor' AND tenant_id='tenant' AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING digest" > "$tmp/$i" &
             pids="$pids $!"
           done
           for pid in $pids; do wait "$pid"; done
