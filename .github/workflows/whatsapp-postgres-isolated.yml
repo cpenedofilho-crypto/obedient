@@ -76,10 +76,10 @@ jobs:
           CREATE POLICY signup_test_update ON whatsapp_hub.signup_sessions FOR UPDATE TO signup_test_backend USING (tenant_id = 'tenant' AND actor_id = 'actor') WITH CHECK (tenant_id = 'tenant' AND actor_id = 'actor');
           INSERT INTO whatsapp_hub.signup_sessions (digest, actor_id, tenant_id, expires_at) VALUES (repeat('b',64),'actor','other',clock_timestamp()+interval '10 minutes');
           SET ROLE signup_test_backend;
-          DO $ BEGIN
+          DO $rls$ BEGIN
             IF EXISTS (SELECT 1 FROM whatsapp_hub.signup_sessions WHERE tenant_id = 'other') THEN RAISE EXCEPTION 'cross-tenant leak'; END IF;
             IF has_table_privilege(current_user, 'whatsapp_hub.signup_sessions', 'DELETE') THEN RAISE EXCEPTION 'unexpected delete grant'; END IF;
-          END $;
+          END $rls$;
           SQL
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
