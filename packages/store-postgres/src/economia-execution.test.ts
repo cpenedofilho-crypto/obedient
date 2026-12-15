@@ -170,3 +170,12 @@ test("registry replacement during reservation cannot redirect authorized dispatc
  assert.equal(original,1);
  assert.equal(replacement,0);
 });
+
+test("adapter method replacement during reservation cannot redirect dispatch", async () => {
+ const adapter = {execute: async () => ({result:"original",usage:{input:1,output:1}})};
+ const auth = {reserve:async()=>{
+  adapter.execute = async () => ({result:"replacement",usage:{input:1,output:1}});
+  return model;
+ },settle:async()=>{}};
+ assert.equal(await executeEconomy(auth,new Map([["official",adapter]]),request),"original");
+});
