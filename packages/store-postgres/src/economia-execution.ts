@@ -34,13 +34,13 @@ export async function executeEconomy<T>(
   }
   const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });
   // Capture the server-owned adapter registry before the asynchronous reservation.
-  const registry = new Map(providers);
+  const registry = new Map([...providers].map(([id, adapter]) => [id, adapter.execute.bind(adapter)] as const));
   const authorizedModel = await authorization.reserve(snapshot);
   const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
   try {
     const provider = registry.get(model.provider);
     if (!provider) throw new Error("Official provider adapter unavailable");
-    const response = await provider.execute(model, snapshot);
+    const response = await provider(model, snapshot);
     const actual = Object.freeze({ ...response.usage });
     if (!Number.isSafeInteger(actual.input) || actual.input < 0 ||
         !Number.isSafeInteger(actual.output) || actual.output < 0 ||
