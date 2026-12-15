@@ -21,7 +21,7 @@ export class EconomyReconciliationRequired extends Error {
 // Never retry an ambiguous provider outcome. Reserve before dispatch and settle after
 // confirmed usage. No network operation occurs inside a database transaction.
 export async function executeEconomy<T>(
-  authorization: Pick<EconomyAuthorization, "reserve" | "settle">,
+  authorization: Pick<EconomyAuthorization, "reserve" | "settle" | "release">,
   providers: ReadonlyMap<string, OfficialProvider<T>>,
   request: EconomyRequest,
 ): Promise<T> {
@@ -37,9 +37,16 @@ export async function executeEconomy<T>(
   const registry = new Map([...providers].map(([id, adapter]) => [id, adapter.execute.bind(adapter)] as const));
   const authorizedModel = await authorization.reserve(snapshot);
   const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
+  const provider = registry.get(model.provider);
+  if (!provider) {
+    try {
+      await authorization.release(snapshot.tenant, snapshot.reservation, model.id);
+    } catch (cause) {
+      throw new EconomyReconciliationRequired(snapshot.reservation, model.id, cause);
+    }
+    throw new Error("Official provider adapter unavailable; reservation released");
+  }
   try {
-    const provider = registry.get(model.provider);
-    if (!provider) throw new Error("Official provider adapter unavailable");
     const response = await provider(model, snapshot);
     const actual = Object.freeze({ ...response.usage });
     if (!Number.isSafeInteger(actual.input) || actual.input < 0 ||
@@ -56,7 +63,7 @@ export async function executeEconomy<T>(
     return response.result;
   } catch (cause) {
     if (cause instanceof EconomyUsageLimitExceeded) throw cause;
-    // Even adapter absence is conservatively retained until reconciled.
+    // Ambiguous dispatched outcomes remain reserved until reconciled.
     throw new EconomyReconciliationRequired(snapshot.reservation, model.id, cause);
   }
 }
