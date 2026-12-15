@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'packages/whatsapp-hub/sql/**'
+      - 'packages/whatsapp-hub/src/signup-session*'
       - '.github/workflows/whatsapp-postgres-isolated.yml'
 permissions:
   contents: read
@@ -58,3 +59,20 @@ jobs:
             IF EXISTS (SELECT 1 FROM whatsapp_hub.bindings) THEN RAISE EXCEPTION 'missing WABA leaked'; END IF;
           END $$;
           SQL
+      - name: Verify signup consumption across independent connections
+        env:
+          PGPASSWORD: synthetic-test-only
+        run: |
+          set -eu
+          export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=whatsapp_test
+          psql -X -v ON_ERROR_STOP=1 -f packages/whatsapp-hub/sql/signup-sessions.sql -f packages/whatsapp-hub/sql/signup-sessions.sql
+          psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO whatsapp_hub.signup_sessions (digest, actor_id, tenant_id, expires_at) VALUES (repeat('a',64),'actor','tenant',clock_timestamp()+interval '10 minutes');"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          pids=""
+          for i in $(seq 1 10); do
+            psql -X -Atq -v ON_ERROR_STOP=1 -c "UPDATE whatsapp_hub.signup_sessions SET consumed_at=clock_timestamp() WHERE digest=repeat('a',64) AND actor_id='actor' AND tenant_id='tenant' AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING digest" > "$tmp/$i" &
+            pids="$pids $!"
+          done
+          for pid in $pids; do wait "$pid"; done
+          test "$(cat "$tmp"/[0-9]* | grep -c '^a\{64\}$')" -eq 1
