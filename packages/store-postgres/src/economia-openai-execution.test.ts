@@ -81,3 +81,13 @@ test("confirmed usage settles once and duplicated execution never redispatches",
   assert.deepEqual(await r.ledger(), { budget: 485, quota: 985, executions: ["settled"] });
 });
 
+test("concurrent duplicate OpenAI execution dispatches at most once", async () => {
+  const r = await rig("econ-concurrent-openai", () => Response.json({
+    usage: { prompt_tokens: 12, completion_tokens: 3 },
+    choices: [{ message: { content: "ok" } }],
+  }));
+  const outcomes = await Promise.allSettled([r.execute(), r.execute()]);
+  assert.equal(outcomes.filter(o => o.status === "fulfilled").length, 1);
+  assert.deepEqual(r.count, { fetch: 1, release: 0, settle: 1 });
+  assert.deepEqual(await r.ledger(), { budget: 485, quota: 985, executions: ["settled"] });
+});
