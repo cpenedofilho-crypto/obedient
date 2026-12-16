@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { Model } from "../../intelligence-economy/src/index.ts";
+import type { EconomyRequest } from "./economia-authorization.ts";
 import type { OfficialProvider } from "./economia-execution.ts";
 
 // The prompt and credentials are server-owned and scoped to one execution.
@@ -14,14 +16,19 @@ export function openAITextProvider(options: {
   const { apiKey, prompt, fetcher = fetch } = options;
   const allowed = new Set(options.allowedModels);
   if (!apiKey.trim() || !prompt.trim() || !allowed.size) throw new Error("Invalid adapter configuration");
+  function validateBeforeDispatch(model: Model, request: EconomyRequest): void {
+    if (!model.authorized || model.provider !== "openai" || !allowed.has(model.id))
+      throw new Error("Unauthorized OpenAI model");
+    const { input, output } = request.usage;
+    if (!Number.isSafeInteger(input) || !Number.isSafeInteger(output) ||
+        output < 1 || output > 16384 || input < new TextEncoder().encode(prompt).length + 128)
+      throw new Error("OpenAI token ceiling rejected");
+  }
   return {
+    validateBeforeDispatch,
     async execute(model, request) {
-      if (!model.authorized || model.provider !== "openai" || !allowed.has(model.id))
-        throw new Error("Unauthorized OpenAI model");
-      const { input, output } = request.usage;
-      if (!Number.isSafeInteger(input) || !Number.isSafeInteger(output) ||
-          output < 1 || output > 16384 || input < new TextEncoder().encode(prompt).length + 128)
-        throw new Error("OpenAI token ceiling rejected");
+      validateBeforeDispatch(model, request);
+      const { output } = request.usage;
       const response = await fetcher("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         redirect: "error",

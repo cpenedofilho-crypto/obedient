@@ -3,6 +3,8 @@ import type { Model, Usage } from "../../intelligence-economy/src/index.ts";
 import type { EconomyAuthorization, EconomyRequest } from "./economia-authorization.ts";
 
 export interface OfficialProvider<T> {
+  // Pure local validation only: no provider calls or other external effects.
+  validateBeforeDispatch?(model: Model, request: EconomyRequest): void | Promise<void>;
   // Server-owned adapter for an authorized official API. Must disable implicit retries.
   // Enforce request.usage.output as the provider's hard output-token cap and
   // reject inputs exceeding request.usage.input before dispatch.
@@ -34,20 +36,32 @@ export async function executeEconomy<T>(
   }
   const snapshot = Object.freeze({ ...request, usage: Object.freeze({ ...request.usage }) });
   // Capture the server-owned adapter registry before the asynchronous reservation.
-  const registry = new Map([...providers].map(([id, adapter]) => [id, adapter.execute.bind(adapter)] as const));
+  const registry = new Map([...providers].map(([id, adapter]) => [id, {
+    execute: adapter.execute.bind(adapter),
+    validate: adapter.validateBeforeDispatch?.bind(adapter),
+  }] as const));
   const authorizedModel = await authorization.reserve(snapshot);
   const model: Model = Object.freeze({ ...authorizedModel, capabilities: Object.freeze([...authorizedModel.capabilities]) });
   const provider = registry.get(model.provider);
-  if (!provider) {
+  async function releaseUnused() {
     try {
       await authorization.release(snapshot.tenant, snapshot.reservation, model.id);
     } catch (cause) {
       throw new EconomyReconciliationRequired(snapshot.reservation, model.id, cause);
     }
+  }
+  if (!provider) {
+    await releaseUnused();
     throw new Error("Official provider adapter unavailable; reservation released");
   }
   try {
-    const response = await provider(model, snapshot);
+    await provider.validate?.(model, snapshot);
+  } catch (cause) {
+    await releaseUnused();
+    throw cause;
+  }
+  try {
+    const response = await provider.execute(model, snapshot);
     const actual = Object.freeze({ ...response.usage });
     if (!Number.isSafeInteger(actual.input) || actual.input < 0 ||
         !Number.isSafeInteger(actual.output) || actual.output < 0 ||
