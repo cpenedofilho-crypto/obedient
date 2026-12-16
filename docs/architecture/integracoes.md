@@ -188,7 +188,7 @@ O Growth OS é o servidor A2A da casa. O OBEDIENT fala com ele como cliente, pel
 - Tira-se pelo app ou com `growth-os retirar`.
 - Sem grant vigente, a ferramenta nem é oferecida ao modelo.
 
-**O que as ferramentas fazem:** `growth_os.resumo_operacional` e `growth_os.catalogo_marketplace` são só leitura.
+**O que as ferramentas fazem:** `growth_os.resumo_operacional`, `growth_os.catalogo_marketplace` e `growth_os.status_media` (números do Media Engine em lista fechada: conteúdos por estado, fila, publicações, orçamento, audiência e funil; sem título nem dado pessoal; o não medido vem null) são só leitura.
 - O executor escolhe a skill pela ferramenta autorizada. O que o modelo põe nos argumentos não chega ao Growth OS.
 - Volta ao modelo só o estado e as partes `data`, como `conteudo_externo`. Texto livre do servidor não volta.
 - **Correlação (16/11/2026):** todo pedido leva o id da missão em `message.metadata.correlation_id` e no cabeçalho `x-correlation-id`, no formato que o Growth OS aceita (`^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$`; fora dele, o cliente saneia ou gera um). Nunca vem do argumento do modelo. A correlação que o Growth OS devolve em `task.metadata.correlationId` (só lida se no formato) vai para a trilha da pessoa como `a2a.correlation`, com o mesmo `correlationId` da autorização: os dois lados se ligam numa auditoria.
@@ -208,6 +208,11 @@ O Growth OS é o servidor A2A da casa. O OBEDIENT fala com ele como cliente, pel
 - `growth_os_codigo.status_tarefa_codigo` (LOW, `READ`): a situação em lista fechada (estados, o que espera uma pessoa, e do PR só endereço, número, commit e CI).
 - **Espera:** com essas ferramentas, a missão ganha `aguardar_sistema`. O agente diz em quantos minutos voltar (de 5 a 360) e por quê; a missão dorme sem gastar tentativa e continua a conversa na volta. Até 30 esperas; depois, para e pede a pessoa. O teto de custo e o prazo final continuam valendo.
 - **"Feito" só com o PR e a CI verde,** lidos na situação da tarefa na mesma tentativa (evidência `pull_request`, com o endereço do PR). É dado do Growth OS, conferido lá pelo harness, não o que o agente disse. Com a CI vermelha, ou sem o PR visto, o "feito" volta ao agente com o motivo.
+
+**Propor pautas ao Media Engine (30/11/2026, Ciclo 7 do Media Engine da Casa de IA)** é um quarto sistema, `growth_os_media`, com grant próprio.
+- O ato: `cli.ts growth-os conceder-media <usuario>` (e `retirar-media`). Só para quem está em `OBEDIENT_GROWTH_OS_USUARIOS`.
+- O grant é `growth_os_media.*`, 30 dias, risco até MEDIUM e **nada autônomo**: cada proposta pede a aprovação da pessoa.
+- `growth_os_media.propor_pauta` (MEDIUM, `WRITE`): depois de aprovada, manda ao Growth OS só slug, título, linha editorial e palavra-chave (argumento fora disso é recusado aqui). O `messageId` vem da aprovação: reenviar não cria outra pauta. Lá, a pauta nasce em rascunho (`brief`), o título é conferido (isca e promessa são recusadas) e nada é gerado, aprovado ou publicado: roteiro, render, aprovação editorial, direitos e publicação seguem com pessoas e com os portões do Growth OS (`casa-de-ia/docs/media-engine/`).
 
 **Configuração:** todas as variáveis ou nenhuma, senão o servidor não sobe.
 - `OBEDIENT_GROWTH_OS_CARD_URL`, `_TOKEN_URL`, `_CLIENT_ID`, `_SEGREDO` e `_USUARIOS`.
