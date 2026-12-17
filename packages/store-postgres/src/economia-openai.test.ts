@@ -65,3 +65,21 @@ test("confirmed usage survives a response without text", async () => {
   assert.deepEqual(await openAITextProvider({ ...options, fetcher }).execute(model, request),
     { result: "", usage: { input: 10, output: 2 } });
 });
+
+test("invalid provider usage never becomes a confirmed settlement", async () => {
+  for (const usage of [
+    { prompt_tokens: "12", completion_tokens: 3 },
+    { prompt_tokens: 12, completion_tokens: 0.5 },
+    { prompt_tokens: Number.MAX_SAFE_INTEGER + 1, completion_tokens: 3 },
+    { prompt_tokens: 12, completion_tokens: null },
+  ]) {
+    let calls = 0;
+    const fetcher: typeof fetch = async () => {
+      calls++;
+      return Response.json({ usage, choices: [{ message: { content: "untrusted" } }] });
+    };
+    await assert.rejects(openAITextProvider({ ...options, fetcher }).execute(model, request),
+      /OpenAI usage unavailable/);
+    assert.equal(calls, 1);
+  }
+});
