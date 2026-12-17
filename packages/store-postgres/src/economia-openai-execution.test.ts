@@ -91,3 +91,19 @@ test("concurrent duplicate OpenAI execution dispatches at most once", async () =
   assert.deepEqual(r.count, { fetch: 1, release: 0, settle: 1 });
   assert.deepEqual(await r.ledger(), { budget: 485, quota: 985, executions: ["settled"] });
 });
+
+test("identical tenant and reservation identifiers remain isolated across actors", async () => {
+  const reply = () => Response.json({
+    usage: { prompt_tokens: 12, completion_tokens: 3 },
+    choices: [{ message: { content: "ok" } }],
+  });
+  const a = await rig("econ-isolation-a", reply);
+  const b = await rig("econ-isolation-b", reply);
+  assert.deepEqual(await Promise.all([a.execute(), b.execute()]), ["ok", "ok"]);
+  await assert.rejects(a.execute());
+  await assert.rejects(b.execute());
+  for (const r of [a, b]) {
+    assert.deepEqual(r.count, { fetch: 1, release: 0, settle: 1 });
+    assert.deepEqual(await r.ledger(), { budget: 485, quota: 985, executions: ["settled"] });
+  }
+});
