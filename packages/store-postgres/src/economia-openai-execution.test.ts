@@ -6,7 +6,7 @@ import { comoUsuario } from "./sessao.ts";
 import { PgEconomyBudget } from "./economia.ts";
 import { PgEconomyQuota } from "./economia-quota.ts";
 import { EconomyAuthorization } from "./economia-authorization.ts";
-import { executeEconomy, EconomyReconciliationRequired } from "./economia-execution.ts";
+import { executeEconomy, EconomyReconciliationRequired, EconomyUsageLimitExceeded } from "./economia-execution.ts";
 import { openAITextProvider } from "./economia-openai.ts";
 import type { Model } from "../../intelligence-economy/src/index.ts";
 
@@ -106,4 +106,15 @@ test("identical tenant and reservation identifiers remain isolated across actors
     assert.deepEqual(r.count, { fetch: 1, release: 0, settle: 1 });
     assert.deepEqual(await r.ledger(), { budget: 485, quota: 985, executions: ["settled"] });
   }
+});
+
+test("confirmed over-ceiling usage is charged and never redispatched", async () => {
+  const r = await rig("econ-over-ceiling", () => Response.json({
+    usage: { prompt_tokens: 12, completion_tokens: 33 },
+    choices: [{ message: { content: "unexpected" } }],
+  }));
+  await assert.rejects(r.execute(), EconomyUsageLimitExceeded);
+  await assert.rejects(r.execute());
+  assert.deepEqual(r.count, { fetch: 1, release: 0, settle: 1 });
+  assert.deepEqual(await r.ledger(), { budget: 455, quota: 955, executions: ["settled"] });
 });
