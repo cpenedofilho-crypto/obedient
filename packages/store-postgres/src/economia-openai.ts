@@ -41,7 +41,8 @@ export function openAITextProvider(options: {
       const body = await response.json();
       const actual = { input: body.usage?.prompt_tokens, output: body.usage?.completion_tokens };
       if (!Number.isSafeInteger(actual.input) || actual.input < 0 ||
-          !Number.isSafeInteger(actual.output) || actual.output < 0)
+          !Number.isSafeInteger(actual.output) || actual.output < 0 ||
+          !Number.isSafeInteger(actual.input + actual.output))
         throw new Error("OpenAI usage unavailable");
       // Return confirmed usage even if the response has no text (e.g. refusal).
       const content = body.choices?.[0]?.message?.content;
