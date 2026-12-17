@@ -17,6 +17,15 @@ export class PgEconomyScheduler {
    const row=rows[0];return row?{id:row.task_id,tenant,priority:row.priority,dueAt:Number(row.due_at),token}:undefined;
   });
  }
+ // Read-only, bounded inventory for reconciliation after restart. No claim token is exposed
+ // and no uncertain task is put back into the queue automatically.
+ async claimed(tenant:string,limit=100):Promise<EconomyTask[]>{
+  if(!tenant.trim()||!Number.isSafeInteger(limit)||limit<1||limit>1000) throw new Error("Invalid claim inventory");
+  return comoUsuario(this.db,this.userId,async tx=>{
+   const {rows}=await tx.query<{task_id:string;priority:number;due_at:string|number}>("select task_id,priority,due_at from obedient.economy_tasks where user_id=obedient.current_user_id() and tenant_id=$1 and state='claimed' order by due_at,task_id limit $2",[tenant,limit]);
+   return rows.map(row=>({id:row.task_id,tenant,priority:row.priority,dueAt:Number(row.due_at)}));
+  });
+ }
  // Claimed tasks survive restart and are never automatically retried: provider outcome may be unknown.
  async complete(tenant:string,id:string,token:string):Promise<void>{
   await comoUsuario(this.db,this.userId,async tx=>{

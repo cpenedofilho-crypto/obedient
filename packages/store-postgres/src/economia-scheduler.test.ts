@@ -16,9 +16,13 @@ test("durable claims isolate users and tenants and prevent duplicate dispatch",a
  const claims=await Promise.all([a.claim("t",10),restarted.claim("t",10)]);
  assert.equal(claims.filter(Boolean).length,1);
  const claim=claims.find(c=>c!==undefined)!;
+ assert.deepEqual(await restarted.claimed("t"),[{id:"r",tenant:"t",priority:1,dueAt:10}]);
+ assert.deepEqual(await b.claimed("t"),[]);
+ assert.deepEqual(await restarted.claimed("other"),[]);
  await assert.rejects(b.complete("t","r",claim.token),/Unknown/);
  await assert.rejects(a.complete("t","r","wrong"),/Unknown/);
  await restarted.complete("t","r",claim.token);
+ assert.deepEqual(await restarted.claimed("t"),[]);
  await assert.rejects(a.enqueue({id:"r",tenant:"t",priority:1,dueAt:10}));
  assert.equal(await a.claim("t",10),undefined);
 });
