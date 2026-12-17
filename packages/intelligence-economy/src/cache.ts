@@ -32,6 +32,8 @@ export class SemanticCache {
     if(!id.trim()||value.length>100000) throw new Error("Invalid cache entry");
     const key=scopeKey(scope), vector=normalized(embedding), now=this.time();
     const k=JSON.stringify([key,id]);
+    // Expired entries must not evict live entries when capacity is reached.
+    for(const [id,e] of this.entries) if(e.expires<=now) this.entries.delete(id);
     this.entries.delete(k);
     this.entries.set(k,{scope:key,vector,value,expires:now+this.ttlMs});
     while(this.entries.size>this.capacity) {
