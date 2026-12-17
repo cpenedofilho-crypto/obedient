@@ -52,3 +52,13 @@ test("extreme finite embeddings preserve direction without overflow or underflow
  assert.equal(c.get(s,[Number.MIN_VALUE,Number.MIN_VALUE],true),"diagonal");
  assert.equal(c.get(s,[-Number.MIN_VALUE,-Number.MIN_VALUE],true),undefined);
 });
+
+test("capacity eviction removes expired entries even after clock adjustment",()=>{
+ let now=50; const c=new SemanticCache(2,100,0.99,()=>now);
+ c.put(s,"live",[1,0],"live",true);
+ now=0; c.put(s,"expired",[0,1],"expired",true);
+ now=100; c.put(s,"new",[-1,0],"new",true);
+ assert.equal(c.get(s,[1,0],true),"live");
+ assert.equal(c.get(s,[0,1],true),undefined);
+ assert.equal(c.get(s,[-1,0],true),"new");
+});
