@@ -71,6 +71,7 @@ test("invalid provider usage never becomes a confirmed settlement", async () => 
     { prompt_tokens: "12", completion_tokens: 3 },
     { prompt_tokens: 12, completion_tokens: 0.5 },
     { prompt_tokens: Number.MAX_SAFE_INTEGER + 1, completion_tokens: 3 },
+    { prompt_tokens: Number.MAX_SAFE_INTEGER, completion_tokens: 1 },
     { prompt_tokens: 12, completion_tokens: null },
   ]) {
     let calls = 0;
