@@ -204,3 +204,23 @@ test("completion failure after durable result does not replay paid dispatch", as
   assert.equal(r.balance(), 485);
   assert.equal(r.state(), "claimed");
 });
+
+test("payload exceeding reserved input ceiling releases budget before dispatch", async () => {
+  const r = rig();
+  r.ports.carregar = async () => ({
+    prompt: "é".repeat(100), minQuality: 1, maxMicros: 500,
+    usage: { input: 256, output: 32 },
+  });
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /token ceiling rejected/);
+  assert.deepEqual(r.events, ["reserve", "release"]);
+  assert.equal(r.balance(), 500);
+  assert.equal(r.state(), "claimed");
+});
+test("model outside official adapter allowlist releases budget without dispatch", async () => {
+  const r = rig();
+  r.ports.modelos = ["different-model"];
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /Unauthorized OpenAI model/);
+  assert.deepEqual(r.events, ["reserve", "release"]);
+  assert.equal(r.balance(), 500);
+  assert.equal(r.state(), "claimed");
+});
