@@ -182,3 +182,25 @@ test("emergency stop lookup failure after reservation releases budget", async ()
   assert.equal(r.balance(), 500);
   assert.equal(r.state(), "claimed");
 });
+
+test("invalid tenant and clock fail before claiming or reserving", async () => {
+  const r = rig();
+  let claims = 0;
+  r.ports.fila.claim = async () => { claims++; return undefined; };
+  await assert.rejects(processarTarefaEconomica({ ...scope, tenant: " " }, 10, r.ports), /Invalid economy scope/);
+  for (const clock of [-1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(processarTarefaEconomica(scope, clock, r.ports), /Invalid economy scope/);
+  }
+  assert.equal(claims, 0);
+  assert.equal(r.balance(), 500);
+  assert.deepEqual(r.events, []);
+});
+test("completion failure after durable result does not replay paid dispatch", async () => {
+  const r = rig();
+  r.ports.fila.complete = async () => { throw new Error("completion unavailable"); };
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /completion unavailable/);
+  assert.equal(await processarTarefaEconomica(scope, 10, r.ports), "vazia");
+  assert.deepEqual(r.events, ["reserve", "authorize", "dispatch", "settle", "persist"]);
+  assert.equal(r.balance(), 485);
+  assert.equal(r.state(), "claimed");
+});
