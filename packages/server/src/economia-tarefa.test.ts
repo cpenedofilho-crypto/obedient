@@ -136,3 +136,29 @@ test("cross-tenant claim is rejected before payload or reservation", async () =>
   await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /scope mismatch/);
   assert.deepEqual(r.events, []);
 });
+
+test("missing durable payload retains claim without reserving or dispatching", async () => {
+  const r = rig();
+  r.ports.carregar = async () => null;
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /payload unavailable/);
+  assert.equal(r.state(), "claimed");
+  assert.equal(r.balance(), 500);
+  assert.deepEqual(r.events, []);
+  assert.equal(await processarTarefaEconomica(scope, 10, r.ports), "vazia");
+});
+test("unavailable emergency stop store fails closed before claim", async () => {
+  const r = rig();
+  r.ports.verificarParada = async () => { throw new Error("stop store unavailable"); };
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /stop store unavailable/);
+  assert.equal(r.state(), "queued");
+  assert.equal(r.balance(), 500);
+  assert.deepEqual(r.events, []);
+});
+test("policy lookup failure releases reservation without dispatch", async () => {
+  const r = rig();
+  r.ports.autorizar = async () => { throw new Error("policy unavailable"); };
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /policy unavailable/);
+  assert.deepEqual(r.events, ["reserve", "release"]);
+  assert.equal(r.balance(), 500);
+  assert.equal(r.state(), "claimed");
+});
