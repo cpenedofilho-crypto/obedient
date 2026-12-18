@@ -162,3 +162,23 @@ test("policy lookup failure releases reservation without dispatch", async () => 
   assert.equal(r.balance(), 500);
   assert.equal(r.state(), "claimed");
 });
+
+test("invalid user scope fails before claiming or reserving", async () => {
+  const r = rig();
+  await assert.rejects(processarTarefaEconomica({ ...scope, userId: " " }, 10, r.ports), /Invalid economy scope/);
+  assert.equal(r.state(), "queued");
+  assert.equal(r.balance(), 500);
+  assert.deepEqual(r.events, []);
+});
+test("emergency stop lookup failure after reservation releases budget", async () => {
+  const r = rig();
+  let checks = 0;
+  r.ports.verificarParada = async () => {
+    if (++checks > 1) throw new Error("stop store unavailable");
+    return false;
+  };
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /stop store unavailable/);
+  assert.deepEqual(r.events, ["reserve", "authorize", "release"]);
+  assert.equal(r.balance(), 500);
+  assert.equal(r.state(), "claimed");
+});
