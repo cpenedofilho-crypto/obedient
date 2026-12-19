@@ -106,3 +106,14 @@ test("server scheduler without opt-in leaves economy tasks untouched", async () 
   try { await scheduled.volta(); } finally { scheduled.parar(); }
   assert.deepEqual(await ledger(userId), { budget: 500, quota: 1000, tasks: ["queued"], executions: [] });
 });
+
+test("result persistence failure retains settled claim and never repeats paid dispatch", async () => {
+  const userId = "runtime-persistence-failure";
+  await preparar(userId);
+  const r = config(userId);
+  r.cfg.guardarResultado = async () => { throw new Error("synthetic persistence failure"); };
+  await assert.rejects(processarEconomiaAgendada(banco.db, { userId, tenant }, 1, r.cfg), /synthetic persistence failure/);
+  assert.equal(await processarEconomiaAgendada(banco.db, { userId, tenant }, 1, r.cfg), "vazia");
+  assert.equal(r.calls(), 1);
+  assert.deepEqual(await ledger(userId), { budget: 485, quota: 985, tasks: ["claimed"], executions: ["settled"] });
+});
