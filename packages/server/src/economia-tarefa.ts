@@ -47,6 +47,8 @@ export async function processarTarefaEconomica(
   const claimed = await portas.fila.claim(contexto.tenant, agora);
   if (!claimed) return "vazia";
   if (claimed.tenant !== contexto.tenant) throw new Error("Economy claim scope mismatch");
+  if (!claimed.id.trim() || !claimed.token.trim() || !Number.isSafeInteger(claimed.dueAt) ||
+      claimed.dueAt < 0 || claimed.dueAt > agora) throw new Error("Invalid economy claim");
   const tarefa = Object.freeze({ id: claimed.id, tenant: claimed.tenant, priority: claimed.priority, dueAt: claimed.dueAt });
   const token = claimed.token;
   const carregado = await portas.carregar(contexto, tarefa);
