@@ -26,3 +26,19 @@ test("durable claims isolate users and tenants and prevent duplicate dispatch",a
  await assert.rejects(a.enqueue({id:"r",tenant:"t",priority:1,dueAt:10}));
  assert.equal(await a.claim("t",10),undefined);
 });
+
+test("identical task IDs in the same tenant remain independent across users",async()=>{
+ const a=new PgEconomyScheduler(db.db,"scheduler-shared-a"), b=new PgEconomyScheduler(db.db,"scheduler-shared-b");
+ const task={id:"same",tenant:"shared",priority:1,dueAt:10};
+ await Promise.all([a.enqueue(task),b.enqueue(task)]);
+ const [ca,cb]=await Promise.all([a.claim("shared",10),b.claim("shared",10)]);
+ assert.ok(ca);assert.ok(cb);
+ assert.notEqual(ca.token,cb.token);
+ await assert.rejects(a.complete("shared","same",cb.token),/Unknown/);
+ await assert.rejects(b.complete("shared","same",ca.token),/Unknown/);
+ await a.complete("shared","same",ca.token);
+ assert.deepEqual(await a.claimed("shared"),[]);
+ assert.deepEqual(await b.claimed("shared"),[task]);
+ await b.complete("shared","same",cb.token);
+ assert.deepEqual(await b.claimed("shared"),[]);
+});
