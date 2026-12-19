@@ -13,6 +13,21 @@ export class NumberOnboarding {
     private readonly registry: BindingRegistry,
   ) {}
 
+  /** Embedded Signup callback boundary. Never trust a client-supplied actor identity.
+   * Consume before provider or registry side effects; failures require a fresh session.
+   */
+  async registerFromSignup(
+    actorId: string,
+    state: string,
+    input: Binding,
+    sessions: { consume(state: string, actorId: string, tenantId: string): Promise<boolean> },
+  ): Promise<"registered" | "denied" | "conflict"> {
+    const binding: Binding = { tenantId: input.tenantId, wabaId: input.wabaId, phoneId: input.phoneId };
+    if (!actorId || !binding.tenantId || !/^\d+$/.test(binding.wabaId) || !/^\d+$/.test(binding.phoneId)) return "denied";
+    if (!await sessions.consume(state, actorId, binding.tenantId)) return "denied";
+    return this.register(actorId, binding);
+  }
+
   async register(actorId: string, input: Binding): Promise<"registered" | "denied" | "conflict"> {
     const binding: Binding = { tenantId: input.tenantId, wabaId: input.wabaId, phoneId: input.phoneId };
     if (!actorId || !binding.tenantId || !/^\d+$/.test(binding.wabaId) || !/^\d+$/.test(binding.phoneId)) return "denied";

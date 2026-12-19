@@ -1,5 +1,5 @@
 import type { Database } from "../../store-postgres/src/db.js";
-import { ingest, type Binding, type BindingResolver } from "./routing.js";
+import { ingest, type Binding, type BindingResolver, type Inbound } from "./routing.js";
 import { TenantInbox } from "./tenant-store.js";
 import { verifyChallenge } from "./webhook.js";
 
@@ -8,13 +8,17 @@ export interface ReceiverConfig {
   verifyToken: string;
   bindings: readonly Binding[] | BindingResolver;
   db: Database;
+  /** Optional scope for a monitored pilot: ignored signed events are not persisted. */
+  shouldPersist?: (event: Inbound) => boolean;
 }
 
 /** Fetch-compatible handler; mount only on the dedicated webhook route. */
 export function createReceiver(config: ReceiverConfig) {
   if (!config.appSecret || !config.verifyToken) throw new Error("Missing webhook configuration");
   const bindings = typeof config.bindings === "function" ? config.bindings : config.bindings.map(b => ({...b}));
-  const store = new TenantInbox(config.db, bindings);
+  const inbox = new TenantInbox(config.db, bindings);
+  const store = { insertOnce: async (event: Inbound) =>
+    !config.shouldPersist || config.shouldPersist(event) ? inbox.insertOnce(event) : false };
   return async (request: Request): Promise<Response> => {
     if (request.method === "GET") {
       const p = new URL(request.url).searchParams;
