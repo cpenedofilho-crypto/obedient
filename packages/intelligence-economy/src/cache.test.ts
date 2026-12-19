@@ -62,3 +62,14 @@ test("capacity eviction removes expired entries even after clock adjustment",()=
  assert.equal(c.get(s,[0,1],true),undefined);
  assert.equal(c.get(s,[-1,0],true),"new");
 });
+
+test("cache scope encoding prevents delimiter collisions and invalid scopes fail closed",()=>{
+ const c=new SemanticCache(3,100,0.99,()=>0);
+ const a={...s,user:"a:b",tenant:"c"};
+ const b={...s,user:"a",tenant:"b:c"};
+ c.put(a,"same",[1,0],"private",true);
+ assert.equal(c.get(b,[1,0],true),undefined);
+ assert.throws(()=>c.get({...a,policyRevision:" "},[1,0],true));
+ c.invalidate(b);
+ assert.equal(c.get(a,[1,0],true),"private");
+});
