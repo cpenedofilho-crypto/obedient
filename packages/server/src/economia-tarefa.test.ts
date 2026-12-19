@@ -224,3 +224,14 @@ test("model outside official adapter allowlist releases budget without dispatch"
   assert.equal(r.balance(), 500);
   assert.equal(r.state(), "claimed");
 });
+
+test("invalid or premature queue claims never load payload or reserve budget", async () => {
+  for (const patch of [{ id: " " }, { token: " " }, { dueAt: 11 }, { dueAt: NaN }, { dueAt: -1 }]) {
+    const r = rig();
+    r.ports.fila.claim = async () => ({ tenant: scope.tenant, id: "task", priority: 1, dueAt: 10, token: "x", ...patch });
+    r.ports.carregar = async () => { throw new Error("unexpected payload lookup"); };
+    await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /Invalid economy claim/);
+    assert.deepEqual(r.events, []);
+    assert.equal(r.balance(), 500);
+  }
+});
