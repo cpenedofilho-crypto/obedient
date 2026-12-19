@@ -209,6 +209,13 @@ O Growth OS é o servidor A2A da casa. O OBEDIENT fala com ele como cliente, pel
 - **Espera:** com essas ferramentas, a missão ganha `aguardar_sistema`. O agente diz em quantos minutos voltar (de 5 a 360) e por quê; a missão dorme sem gastar tentativa e continua a conversa na volta. Até 30 esperas; depois, para e pede a pessoa. O teto de custo e o prazo final continuam valendo.
 - **"Feito" só com o PR e a CI verde,** lidos na situação da tarefa na mesma tentativa (evidência `pull_request`, com o endereço do PR). É dado do Growth OS, conferido lá pelo harness, não o que o agente disse. Com a CI vermelha, ou sem o PR visto, o "feito" volta ao agente com o motivo.
 
+**Ler o marketing do Growth OS (19/12/2026, gateway de marketing e vendas)** é um quarto sistema, `growth_os_marketing`, com grant próprio e só leitura. Grant à parte para a pessoa ler, no app, o que ele cobre: o grant de leitura antigo (`growth_os`) não cresce sozinho.
+- O ato: `cli.ts growth-os conceder-marketing <usuario>` (e `retirar-marketing`). Só para quem está em `OBEDIENT_GROWTH_OS_USUARIOS`.
+- O grant é `growth_os_marketing.*`, 30 dias, risco e autonomia até LOW.
+- `growth_os_marketing.resumo_marketing`, `growth_os_marketing.propostas_meta` e `growth_os_marketing.calendario_instagram` (LOW, `READ`) chamam as skills `marketing_resumo`, `meta_propostas` e `instagram_calendario` do Growth OS. Lá são projeções em lista fechada: só números, ids, datas e estados, sem legenda, texto de anúncio, link ou conta. Os argumentos do modelo não chegam ao Growth OS.
+- No Growth OS, as três skills precisam estar no cadastro do cliente A2A, pela aprovação auditada de lá.
+- Propor anúncio, preparar rascunho do Instagram e follow-up não passam por aqui: no Growth OS, exigem pessoa autenticada.
+
 **Configuração:** todas as variáveis ou nenhuma, senão o servidor não sobe.
 - `OBEDIENT_GROWTH_OS_CARD_URL`, `_TOKEN_URL`, `_CLIENT_ID`, `_SEGREDO` e `_USUARIOS`.
 - O card e o token precisam ser https.

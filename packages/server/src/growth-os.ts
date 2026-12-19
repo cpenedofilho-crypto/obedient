@@ -22,6 +22,11 @@
 //     Growth OS, a tarefa vira uma missão da Software Factory que uma pessoa de lá inicia, com o plano
 //     e o relatório aprovados por gente, e termina num Pull Request. Merge nunca. O OBEDIENT não recebe
 //     token do GitHub;
+//   • LER O MARKETING (gateway de marketing e vendas do Growth OS) é um quarto sistema
+//     (growth_os_marketing), com grant próprio, só leitura (LOW): resumo do mês, estado das propostas
+//     de anúncio na Meta e do calendário do Instagram. Grant à parte para a pessoa ler, no app, o que
+//     ele cobre, em vez de ver o grant de leitura antigo crescer sem saber. Nada aqui propõe, publica,
+//     aprova ou gasta; no Growth OS, as três skills são projeções em lista fechada, sem texto livre;
 //   • o resultado volta ao modelo como conteúdo externo, nunca como instrução;
 //   • a compra leva um messageId DERIVADO da aprovação (idDaMensagemA2A): reenviar a mesma execução
 //     aprovada chega ao Growth OS com o mesmo id e não compra de novo (idempotência do A2A). Sem
@@ -60,6 +65,19 @@ const FERRAMENTA_STATUS_CODIGO = "growth_os_codigo.status_tarefa_codigo";
 export const FINALIDADE_GROWTH_OS_CODIGO = `integracao:${SISTEMA_GROWTH_OS_CODIGO}`;
 export const EXPLICACAO_GROWTH_OS_CODIGO =
   "Pedir ao Growth OS mudanças de código nos repositórios que o cadastro de lá libera: cada pedido pede a sua aprovação aqui, vira uma missão que uma pessoa do Growth OS inicia, tem o plano e o relatório aprovados por gente e termina num Pull Request. Nunca faz merge. Ver a situação do pedido é só leitura.";
+
+/** Marketing: sistema à parte, só leitura. As três skills do gateway de marketing e vendas do Growth OS. */
+export const SISTEMA_GROWTH_OS_MARKETING = "growth_os_marketing";
+const SKILLS_MARKETING = {
+  "growth_os_marketing.resumo_marketing": "marketing_resumo",
+  "growth_os_marketing.propostas_meta": "meta_propostas",
+  "growth_os_marketing.calendario_instagram": "instagram_calendario",
+} as const;
+type FerramentaMarketing = keyof typeof SKILLS_MARKETING;
+export const FINALIDADE_GROWTH_OS_MARKETING = `integracao:${SISTEMA_GROWTH_OS_MARKETING}`;
+/** A finalidade cita cada ferramenta que o grant cobre: ferramenta nova de marketing entra aqui também. */
+export const EXPLICACAO_GROWTH_OS_MARKETING =
+  "Ler no Growth OS, só leitura e sem texto livre nem dado pessoal: os números de marketing do mês (geração de criativos, acervo, pedidos de publicação, mídia paga e totais comerciais), o estado das propostas de anúncio na Meta e o estado dos rascunhos do calendário do Instagram. Não propõe, não publica, não aprova e não gasta.";
 
 export const FINALIDADE_GROWTH_OS = `integracao:${SISTEMA_GROWTH_OS}`;
 /**
@@ -133,6 +151,24 @@ export function itensGrowthOs(): ItemGovernado[] {
   return [
     leitura("growth_os.resumo_operacional", "Números da operação no Growth OS nas últimas 24 horas: agentes ativos, pausados e falhando; execuções por estado; eventos; aprovações; desempenho. Cada bloco traz a fonte. Sem dado pessoal."),
     leitura("growth_os.catalogo_marketplace", "Ofertas ativas do marketplace interno do Growth OS: identificador, preço em micro-unidades, moeda e escopo do conhecimento vendido. Só leitura: não compra nada."),
+  ];
+}
+
+/** As ferramentas de leitura de marketing. Só entram no catálogo de quem tem o grant de marketing vigente. */
+export function itensGrowthOsMarketing(): ItemGovernado[] {
+  const leitura = (ferramenta: FerramentaMarketing, description: string): ItemGovernado => ({
+    definicao: { name: nomeParaModelo(ferramenta), description, input_schema: { type: "object", properties: {}, additionalProperties: false } },
+    chave: `${SISTEMA_GROWTH_OS_MARKETING}/${ferramenta}`,
+    sistema: SISTEMA_GROWTH_OS_MARKETING,
+    ferramenta,
+    risco: "LOW",
+    categoria: "READ",
+    finalidade: FINALIDADE_GROWTH_OS_MARKETING,
+  });
+  return [
+    leitura("growth_os_marketing.resumo_marketing", "Números de marketing do mês corrente no Growth OS: geração de criativos (teto e gasto em micro-dólar, pedidos por estado), acervo por revisão, pedidos de publicação por estado, mídia paga por moeda (gasto em centavos, impressões, cliques) e totais comerciais. Só números."),
+    leitura("growth_os_marketing.propostas_meta", "Estado das propostas de anúncio na Meta no Growth OS (até 100, da mais nova): pendente, aprovada, rejeitada, criada pausada, ativação e datas. Sem texto, título, link ou conta. Só leitura: não propõe, não aprova, não ativa."),
+    leitura("growth_os_marketing.calendario_instagram", "Calendário editorial do Instagram no Growth OS: rascunhos dos próximos 30 dias e os sem data, com formato, estado e data sugerida. Sem legenda nem hashtags. Nada foi publicado. Só leitura."),
   ];
 }
 
@@ -303,6 +339,11 @@ export function executorGrowthOs(cliente: ClienteA2A, registrar?: (c: Correlacao
     if (sistema === SISTEMA_GROWTH_OS_COMPRAS && ferramenta === FERRAMENTA_COMPRA) return comprar(enviar, argumentos, execucao?.approvalId);
     if (sistema === SISTEMA_GROWTH_OS_CODIGO && ferramenta === FERRAMENTA_ABRIR_CODIGO) return abrirCodigo(enviar, argumentos, execucao?.approvalId);
     if (sistema === SISTEMA_GROWTH_OS_CODIGO && ferramenta === FERRAMENTA_STATUS_CODIGO) return statusCodigo(enviar, argumentos);
+    if (sistema === SISTEMA_GROWTH_OS_MARKETING) {
+      if (!(ferramenta in SKILLS_MARKETING)) throw new Error("ferramenta de marketing do Growth OS desconhecida");
+      // Como na leitura: os argumentos do modelo não chegam ao Growth OS.
+      return paraModelo(await enviar(SKILLS_MARKETING[ferramenta as FerramentaMarketing], { messageId: `obedient-${randomUUID()}` }));
+    }
     if (sistema !== SISTEMA_GROWTH_OS || !(ferramenta in SKILLS)) throw new Error("ferramenta do Growth OS desconhecida");
     // Os argumentos do modelo não chegam ao Growth OS: a skill é escolhida aqui, pela ferramenta autorizada.
     return paraModelo(await enviar(SKILLS[ferramenta as Ferramenta], { messageId: `obedient-${randomUUID()}` }));
@@ -399,4 +440,34 @@ export async function retirarCodigoGrowthOs(motor: EthicsEngine, userId: string)
 
 export async function temCodigoGrowthOs(motor: EthicsEngine, userId: string, agora: Date): Promise<boolean> {
   return (await motor.grants.list(userId)).some((g) => g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_CODIGO && !g.revokedAt && g.expiresAt > agora);
+}
+
+/**
+ * Concede à pessoa a autoridade de LER O MARKETING no Growth OS (gateway de marketing e vendas). Ato
+ * explícito do dono do servidor, pela linha de comando, só para quem está em OBEDIENT_GROWTH_OS_USUARIOS.
+ * Só leitura (LOW), 30 dias. Conceder de novo substitui a anterior.
+ */
+export async function concederMarketingGrowthOs(motor: EthicsEngine, cfg: ConfigGrowthOs, userId: string, agora: Date, concedidoPor: string = userId): Promise<void> {
+  if (!cfg.usuarios.has(userId)) throw new Error("essa pessoa não está em OBEDIENT_GROWTH_OS_USUARIOS");
+  await retirarMarketingGrowthOs(motor, userId);
+  await motor.grants.grant(
+    {
+      userId,
+      agentId: AGENTE,
+      systemId: SISTEMA_GROWTH_OS_MARKETING,
+      capability: `${SISTEMA_GROWTH_OS_MARKETING}.*`,
+      purpose: EXPLICACAO_GROWTH_OS_MARKETING,
+      limits: { maxRisk: "LOW", autonomousUpTo: "LOW", maxAmount: null, amountField: null },
+      expiresAt: new Date(agora.getTime() + PRAZO_DO_GRANT_MS),
+    },
+    concedidoPor,
+  );
+}
+
+export async function retirarMarketingGrowthOs(motor: EthicsEngine, userId: string): Promise<void> {
+  for (const g of await motor.grants.list(userId)) if (g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_MARKETING && !g.revokedAt) await motor.grants.revoke(g.id, userId);
+}
+
+export async function temMarketingGrowthOs(motor: EthicsEngine, userId: string, agora: Date): Promise<boolean> {
+  return (await motor.grants.list(userId)).some((g) => g.agentId === AGENTE && g.systemId === SISTEMA_GROWTH_OS_MARKETING && !g.revokedAt && g.expiresAt > agora);
 }

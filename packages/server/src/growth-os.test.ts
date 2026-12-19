@@ -14,7 +14,7 @@ import type { PedidoModelo, RespostaModelo, ResultadoFerramenta } from "@obedien
 import { comoUsuario, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
 import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-de-teste.ts";
 import { AGUARDAR, CONCLUIR, LEMBRAR, executorDeMissoes, type ModeloComGasto } from "./executor.ts";
-import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, executorGrowthOs, idDaMensagemA2A, itensGrowthOs, concederGrowthOs, configGrowthOsDoAmbiente, retirarComprasGrowthOs, retirarGrowthOs, type ConfigGrowthOs } from "./growth-os.ts";
+import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, concederMarketingGrowthOs, executorGrowthOs, idDaMensagemA2A, itensGrowthOs, itensGrowthOsMarketing, concederGrowthOs, configGrowthOsDoAmbiente, retirarComprasGrowthOs, retirarGrowthOs, retirarMarketingGrowthOs, type ConfigGrowthOs } from "./growth-os.ts";
 import { processarMissoes } from "./processador.ts";
 
 const T0 = new Date("2026-11-08T12:00:00Z");
@@ -53,7 +53,7 @@ function growthFalso(o: { preco?: string; compraLigada?: boolean; falha?: string
         name: "Growth OS", description: "x", version: "0.1.0",
         supportedInterfaces: [{ url: `${ORIGEM}/api/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
         capabilities: {}, defaultInputModes: ["application/json"], defaultOutputModes: ["application/json"],
-        skills: ["resumo_operacional", "catalogo_marketplace", "comprar_conhecimento", "abrir_tarefa_codigo", "status_tarefa_codigo"].map((id) => ({ id, name: id, description: "x", tags: [] })),
+        skills: ["resumo_operacional", "catalogo_marketplace", "comprar_conhecimento", "abrir_tarefa_codigo", "status_tarefa_codigo", "marketing_resumo", "meta_propostas", "instagram_calendario"].map((id) => ({ id, name: id, description: "x", tags: [] })),
       });
     }
     if (u.origin === ORIGEM && u.pathname === "/api/a2a") {
@@ -66,6 +66,10 @@ function growthFalso(o: { preco?: string; compraLigada?: boolean; falha?: string
       // Código (M6): abrir devolve a missão; a situação segue a lista do teste, uma por chamada.
       if (skill === "abrir_tarefa_codigo") return tarefa({ fonte: "growth-os:software-factory", missao_id: "5e1b0c3a-0000-4000-8000-000000000001", estado: "aguardando_inicio" });
       if (skill === "status_tarefa_codigo") return tarefa(o.situacoes?.[Math.min(situacao++, (o.situacoes?.length ?? 1) - 1)] ?? { estado: "pending" });
+      // Marketing (gateway de marketing e vendas): projeções em lista fechada, como as do Growth OS.
+      if (skill === "marketing_resumo") return tarefa({ fonte: "growth-os:marketing/resumo", mes: "2026-11", publicacao: { pedidos: { pending: 2 }, ativados_no_mes: 0 } });
+      if (skill === "meta_propostas") return tarefa({ fonte: "growth-os:publicacao/pedidos", propostas: [{ id: "5e1b0c3a-0000-4000-8000-000000000009", status: "pending", ativacao: null, anuncio_criado_pausado: false }] });
+      if (skill === "instagram_calendario") return tarefa({ fonte: "growth-os:marketing/instagram", no_periodo: [{ id: "5e1b0c3a-0000-4000-8000-000000000010", formato: "reels", status: "rascunho", publicado: false }], sem_data: [] });
       if (skill === "catalogo_marketplace") return tarefa({ fonte: "growth-os:mission-control/marketplace", compra_ligada: o.compraLigada ?? true, ofertas: [{ oferta: "fichas-da-cozinha", preco_micros: o.preco ?? "100000", moeda: "USD", recurso: "conhecimento", escopo: "equipe" }] });
       if (skill === "comprar_conhecimento") {
         if (o.falha) return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: "t-3", contextId: "c-3", status: { state: "TASK_STATE_FAILED" }, metadata: { erro: o.falha } } } });
@@ -557,6 +561,67 @@ describe("Growth OS: pedir código (M6), com aprovação, espera e evidência do
     );
     const [fim] = await c.processar(u, r);
     assert.equal(fim!.estado, "completed");
+    assert.equal(c.g.recebidos.length, 0);
+  });
+});
+
+describe("Growth OS: leitura de marketing (grant à parte)", () => {
+  it("sem o grant de marketing, as ferramentas não são oferecidas, mesmo com o grant de leitura antigo", async () => {
+    const c = montar();
+    await c.motor("ana-growth", (m) => concederGrowthOs(m, c.cfg, "ana-growth", T0));
+    await c.missao("ana-growth", "Como está o calendário do Instagram?");
+    const r = roteiro(concluir("Não tenho acesso ao marketing."), encerrar);
+    await c.processar("ana-growth", r);
+    assert.ok(!r.pedidos[0]!.tools.some((t) => t.name.startsWith("growth_os_marketing__")), "o grant de leitura antigo não cresce sozinho");
+    assert.equal(c.g.recebidos.length, 0);
+  });
+
+  it("com o grant: as três leituras são oferecidas; o modelo lê o calendário e o Growth OS recebe só a skill", async () => {
+    const c = montar();
+    await c.motor("bia-growth", (m) => concederMarketingGrowthOs(m, c.cfg, "bia-growth", T0));
+    await c.missao("bia-growth", "Quais posts do Instagram estão em rascunho?");
+    const r = roteiro(
+      usar("t1", "growth_os_marketing__calendario_instagram", { skill: "exportar_leads", publicar: true }),
+      (p) => {
+        const conteudo = resultados(p)[0]!.content;
+        assert.match(conteudo, /"conteudo_externo":\{"estado":"TASK_STATE_COMPLETED","dados":\[\{"fonte":"growth-os:marketing\/instagram"/);
+        return concluir("Um reels em rascunho.")();
+      },
+      encerrar,
+    );
+    const [fim] = await c.processar("bia-growth", r);
+    assert.deepEqual([fim!.estado, fim!.desfecho?.tipo], ["completed", "feito"]);
+    const oferecidas = r.pedidos[0]!.tools.map((t) => t.name).filter((n) => n.startsWith("growth_os_marketing__"));
+    assert.deepEqual(oferecidas.sort(), ["growth_os_marketing__calendario_instagram", "growth_os_marketing__propostas_meta", "growth_os_marketing__resumo_marketing"]);
+    assert.ok(!r.pedidos[0]!.tools.some((t) => t.name === "growth_os__resumo_operacional"), "o grant de marketing não abre o de leitura antigo");
+    assert.equal(c.g.recebidos.length, 1);
+    const msg = (c.g.recebidos[0]!.params as { message: { parts: unknown[] } }).message;
+    assert.deepEqual(msg.parts, [{ data: { skill: "instagram_calendario" }, mediaType: "application/json" }], "os argumentos do modelo não chegam ao Growth OS");
+  });
+
+  it("o grant é só leitura, vence em 30 dias, cita cada ferramenta e só vale para quem o dono listou", async () => {
+    const c = montar();
+    await assert.rejects(c.motor("cris", (m) => concederMarketingGrowthOs(m, c.cfg, "cris", T0)), /OBEDIENT_GROWTH_OS_USUARIOS/);
+    await c.motor("ana-growth", (m) => concederMarketingGrowthOs(m, c.cfg, "ana-growth", T0, "operador:cli"));
+    const [g] = (await c.motor("ana-growth", (m) => m.grants.list("ana-growth"))).filter((x) => x.systemId === "growth_os_marketing" && !x.revokedAt);
+    assert.equal(g!.capability, "growth_os_marketing.*");
+    assert.deepEqual([g!.limits.maxRisk, g!.limits.autonomousUpTo], ["LOW", "LOW"]);
+    assert.equal(g!.expiresAt.getTime() - T0.getTime(), 30 * 24 * 3600 * 1000);
+    assert.equal(g!.grantedBy, "operador:cli");
+    const cita = { "growth_os_marketing.resumo_marketing": /números de marketing do mês/, "growth_os_marketing.propostas_meta": /propostas de anúncio na Meta/, "growth_os_marketing.calendario_instagram": /calendário do Instagram/ } as Record<string, RegExp>;
+    for (const i of itensGrowthOsMarketing()) {
+      assert.match(g!.purpose, cita[i.ferramenta]!);
+      assert.deepEqual([i.risco, i.categoria], ["LOW", "READ"]);
+    }
+    assert.match(g!.purpose, /Não propõe, não publica, não aprova e não gasta/);
+    await c.motor("ana-growth", (m) => retirarMarketingGrowthOs(m, "ana-growth"));
+    assert.equal((await c.motor("ana-growth", (m) => m.grants.list("ana-growth"))).filter((x) => x.systemId === "growth_os_marketing" && !x.revokedAt).length, 0);
+  });
+
+  it("o executor recusa ferramenta de marketing fora da lista", async () => {
+    const c = montar();
+    const exec = executorGrowthOs(clienteGrowthOs(c.cfg, c.g.f));
+    await assert.rejects(exec("growth_os_marketing", "growth_os_marketing.propor_anuncio", {}), /desconhecida/);
     assert.equal(c.g.recebidos.length, 0);
   });
 });
