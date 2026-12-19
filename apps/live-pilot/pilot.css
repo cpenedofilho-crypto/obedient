@@ -1,0 +1,12 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #101724; color: #f2f6ff; font: 1rem/1.5 system-ui, sans-serif }
+main { max-width: 44rem; padding: 1.5rem; margin: auto }
+.eyebrow { letter-spacing: .12em; color: #a9dbff; font-size: .8rem }
+h1 { line-height: 1.12 }
+label { display: block; background: #1c293c; padding: .9rem; border-radius: .6rem }
+input { accent-color: #a9dbff }
+.controls { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1rem }
+button { min-height: 44px; border: 1px solid #a9dbff; border-radius: .5rem; background: #a9dbff; color: #101724; font: inherit; padding: .45rem .75rem; cursor: pointer }
+button:disabled { cursor: default; opacity: .48 }
+button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 3px }
+canvas { display: block; width: 100%; max-width: 36rem; border-radius: .65rem; margin-bottom: .7rem }

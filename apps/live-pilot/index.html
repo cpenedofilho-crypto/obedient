@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OBEDIENT | Me mostra a tela</title>
+<link rel="stylesheet" href="/pilot.css">
+<main>
+  <p class="eyebrow">OBEDIENT • LABORATÓRIO</p>
+  <h1>Me mostra a tela</h1>
+  <p>O copiloto orienta por voz. Não clica nem altera nada.</p>
+  <label><input type="checkbox" id="consent"> Entendo que o microfone e o vídeo que eu escolher compartilhar serão enviados à OpenAI. Usarei apenas dados fictícios.</label>
+  <div class="controls">
+    <button id="start" disabled>Iniciar chamada</button>
+    <button id="stop" disabled>Encerrar chamada</button>
+  </div>
+  <p id="status" role="status">Nenhuma mídia ativa.</p>
+  <div class="controls">
+    <button id="demo" disabled>Mostrar painel fictício</button>
+    <button id="screen" disabled>Compartilhar tela</button>
+    <button id="camera" disabled>Compartilhar câmera</button>
+    <button id="hide" disabled>Parar vídeo</button>
+  </div>
+  <p id="visual" aria-live="polite">Vídeo desligado.</p>
+  <audio id="voice" autoplay controls aria-label="Voz do copiloto"></audio>
+  <section>
+    <h2>Painel fictício</h2>
+    <canvas id="fixture" width="640" height="310" aria-label="Painel fictício: pedido de R$ 20 com frete grátis ou R$ 5"></canvas>
+    <button id="change">Alternar valor do frete</button>
+  </section>
+</main>
+<script type="module" src="/pilot.mjs"></script>
+</html>
