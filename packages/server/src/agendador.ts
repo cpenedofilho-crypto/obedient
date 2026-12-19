@@ -15,6 +15,7 @@ import type { Executor as ExecutorDeMissao } from "@obedient/missions";
 import { type RegistroDeConsumidores, VOCABULARIO_OBEDIENT } from "@obedient/event-bus";
 import { type Database, type OpcoesMotor, comoOperador, despacharEventos, pessoasComEntregaDevida, pessoasComMissaoDevida } from "@obedient/store-postgres";
 import { processarMissoes } from "./processador.ts";
+import { type ConfigEconomiaAgendada, processarEconomiaAgendada } from "./economia-runtime.ts";
 
 export const INTERVALO_PADRAO_MS = 30_000;
 export const PESSOAS_POR_VOLTA = 100;
@@ -34,7 +35,13 @@ export function agendarMissoes(o: {
   log?: (evento: Record<string, unknown>) => void;
   /** Consumidores do barramento (M7). Ausente: as entregas não são despachadas por este processo. */
   eventos?: RegistroDeConsumidores;
+  /** Optional, server-only. No economic job runs without explicit scopes and policy hooks. */
+  economia?: ConfigEconomiaAgendada;
 }): Agendador {
+  const escoposEconomia = (o.economia?.escopos ?? []).map(s => Object.freeze({ ...s }));
+  if (escoposEconomia.length > PESSOAS_POR_VOLTA) throw new Error("Too many economy scopes per tick");
+  const chavesEconomia = escoposEconomia.map(s => JSON.stringify([s.userId, s.tenant]));
+  if (new Set(chavesEconomia).size !== chavesEconomia.length) throw new Error("Duplicate economy scope");
   const log = o.log ?? ((e) => console.log(JSON.stringify(e)));
   let rodando: Promise<number> | null = null;
   const umaVolta = async (): Promise<number> => {
@@ -68,6 +75,18 @@ export function agendarMissoes(o: {
         }
       } catch (e) {
         log({ evento: "agendador.eventos_falharam", erro: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    // One persistent economy task per configured scope per tick, outside mission transactions.
+    // A failed/uncertain claim is left for reconciliation. Do not log task payload or provider errors.
+    if (o.economia) {
+      for (const escopo of escoposEconomia) {
+        try {
+          const estado = await processarEconomiaAgendada(o.db, escopo, o.clock.now().getTime(), o.economia);
+          log({ evento: "agendador.economia", estado });
+        } catch {
+          log({ evento: "agendador.economia_falhou" });
+        }
       }
     }
     return pessoas.length;
