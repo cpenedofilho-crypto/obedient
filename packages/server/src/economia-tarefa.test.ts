@@ -235,3 +235,21 @@ test("invalid or premature queue claims never load payload or reserve budget", a
     assert.equal(r.balance(), 500);
   }
 });
+
+test("authorization must explicitly return true before any paid dispatch", async () => {
+  const r = rig();
+  r.ports.autorizar = async () => undefined as unknown as boolean;
+  await assert.rejects(processarTarefaEconomica(scope, 10, r.ports), /not authorized/);
+  assert.deepEqual(r.events, ["reserve", "release"]);
+  assert.equal(r.balance(), 500);
+  assert.equal(r.state(), "claimed");
+});
+
+test("ambiguous emergency stop response fails closed before claim", async () => {
+  const r = rig();
+  r.ports.verificarParada = async () => undefined as unknown as boolean;
+  assert.equal(await processarTarefaEconomica(scope, 10, r.ports), "parada");
+  assert.equal(r.state(), "queued");
+  assert.deepEqual(r.events, []);
+  assert.equal(r.balance(), 500);
+});
