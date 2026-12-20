@@ -117,3 +117,24 @@ test("result persistence failure retains settled claim and never repeats paid di
   assert.equal(r.calls(), 1);
   assert.deepEqual(await ledger(userId), { budget: 485, quota: 985, tasks: ["claimed"], executions: ["settled"] });
 });
+
+test("two opted-in users sharing tenant and task id settle independently under concurrency", async () => {
+  const first = "runtime-shared-first";
+  const second = "runtime-shared-second";
+  await preparar(first);
+  await preparar(second);
+  const a = config(first);
+  const b = config(second);
+  const outcomes = await Promise.all([
+    processarEconomiaAgendada(banco.db, { userId: first, tenant }, 1, a.cfg),
+    processarEconomiaAgendada(banco.db, { userId: second, tenant }, 1, b.cfg),
+  ]);
+  assert.deepEqual(outcomes, ["concluida", "concluida"]);
+  assert.equal(a.calls(), 1);
+  assert.equal(b.calls(), 1);
+  assert.deepEqual(a.results, ["ok"]);
+  assert.deepEqual(b.results, ["ok"]);
+  for (const userId of [first, second]) {
+    assert.deepEqual(await ledger(userId), { budget: 485, quota: 985, tasks: ["completed"], executions: ["settled"] });
+  }
+});
