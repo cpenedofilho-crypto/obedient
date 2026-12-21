@@ -138,3 +138,17 @@ test("two opted-in users sharing tenant and task id settle independently under c
     assert.deepEqual(await ledger(userId), { budget: 485, quota: 985, tasks: ["completed"], executions: ["settled"] });
   }
 });
+
+test("unconfigured provider cannot claim tasks or reserve funds", async () => {
+  const userId = "runtime-provider-disabled";
+  await preparar(userId);
+  const r = config(userId);
+  const scope = { userId, tenant };
+  await assert.rejects(async () => processarEconomiaAgendada(banco.db, scope, 1,
+    { ...r.cfg, apiKey: " " }), /provider not configured/);
+  await assert.rejects(async () => processarEconomiaAgendada(banco.db, scope, 1,
+    { ...r.cfg, catalogo: r.cfg.catalogo.map(m => ({ ...m, authorized: false })) }), /provider not configured/);
+  assert.equal(r.calls(), 0);
+  assert.deepEqual(r.results, []);
+  assert.deepEqual(await ledger(userId), { budget: 500, quota: 1000, tasks: ["queued"], executions: [] });
+});
