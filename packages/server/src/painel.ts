@@ -9,6 +9,7 @@ import { type AuditEntry, type EthicsEngine, type Grant, type Proposal, ehOperad
 import { CATEGORIAS_DE_APRENDIZADO, type Memoria } from "@obedient/memory";
 import { ABERTAS, AVISO_MENSAL, TETO_MENSAL_CENTAVOS, type Missao, type Missoes } from "@obedient/missions";
 import { INTEGRACOES } from "@obedient/integrations";
+import type { Acesso, EstadoDeAcesso } from "./acessos.ts";
 import type { Contestacao } from "@obedient/store-postgres";
 
 export interface CartaoPedido {
@@ -306,6 +307,8 @@ export function textoDaAtividade(e: AuditEntry): Pick<ItemAtividade, "texto" | "
       return { texto: "Parada liberada", tom: "bom" };
     case "grant.revoke:revoked":
       return { texto: `Você tirou uma autorização${motivo}`, tom: "neutro" };
+    case "grant.renew:info":
+      return { texto: `Você renovou por 30 dias a leitura de ${nomeDaIntegracao(e.systemId)}`, tom: "bom" };
     case "memory.opt_in:info":
       return { texto: `Você deixou o agente aprender: ${nomeDaCategoria(e.reasons?.[0])}`, tom: "neutro" };
     case "memory.opt_out:info":
@@ -419,6 +422,33 @@ export interface ConexaoNoPainel {
    * redireciona se a URL devolvida pelo servidor for https nesta origem exata.
    */
   autorizaEm: string;
+}
+
+export interface AcessoNoPainel {
+  id: string;
+  nome: string;
+  via: Acesso["via"];
+  estado: EstadoDeAcesso;
+  venceEm: string | null;
+  desde: string | null;
+  /** O que a renovação repete, para a pessoa ler antes de confirmar. */
+  finalidade: string | null;
+  /** Autorização a renovar no app; null quando o caminho é outro. */
+  renovarId: string | null;
+}
+
+/** A situação de cada sistema, para o app avisar o vencimento e oferecer a renovação. */
+export function acessosNoPainel(acessos: readonly Acesso[]): AcessoNoPainel[] {
+  return acessos.map((a) => ({
+    id: a.id,
+    nome: a.nome,
+    via: a.via,
+    estado: a.estado,
+    venceEm: a.venceEm?.toISOString() ?? null,
+    desde: a.desde?.toISOString() ?? null,
+    finalidade: a.renovavel?.purpose ?? null,
+    renovarId: a.renovavel?.id ?? null,
+  }));
 }
 
 /** As integrações do catálogo, cada uma com o estado da pessoa. Nunca leva credencial. */

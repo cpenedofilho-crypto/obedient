@@ -14,7 +14,7 @@
 
 /**
  * @typedef {{ tipo: "aprovar", propostaId: string, hash: string } | { tipo: "recusar", propostaId: string } | { tipo: "parar" } | { tipo: "liberar" }
- *   | { tipo: "revogar", autorizacaoId: string } | { tipo: "ligar_aprendizado", categoria: string, especifico?: boolean }
+ *   | { tipo: "revogar", autorizacaoId: string } | { tipo: "renovar", autorizacaoId: string } | { tipo: "ligar_aprendizado", categoria: string, especifico?: boolean }
  *   | { tipo: "desligar_aprendizado", categoria: string } | { tipo: "esquecer", licaoId: string }
  *   | { tipo: "contestar", seq: number, motivo: string } | { tipo: "apagar_tudo" }
  *   | { tipo: "criar_missao", objetivo: string, tetoCentavos?: number, mandato?: { ferramentas?: string[], prazoFinalEm?: string, ambientes?: string[] }, criterios?: { tipo: string, ferramenta: string }[], planejar?: boolean } | { tipo: "cancelar_missao", missaoId: string }
@@ -50,6 +50,7 @@ export const PRIORIDADE = {
   desconectar: 1,
   recusar_plano: 1,
   aprovar: 2,
+  renovar: 2,
   recusar: 2,
   contestar: 2,
   ligar_aprendizado: 2,

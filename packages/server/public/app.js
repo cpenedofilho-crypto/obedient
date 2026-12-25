@@ -119,6 +119,7 @@ async function render() {
   lista.replaceChildren(...painel.pedidos.map((/** @type {any} */ c) => cartao(c, daProposta(c.id))));
   $("sem-pedidos").hidden = painel.pedidos.length > 0;
 
+  renderAcessos(ops);
   const auts = $("autorizacoes");
   auts.replaceChildren(...painel.autorizacoes.map((/** @type {any} */ a) => autorizacao(a, daAutorizacao(a.id))));
   $("sem-autorizacoes").hidden = painel.autorizacoes.length > 0;
@@ -132,6 +133,34 @@ async function render() {
   renderConexoes(ops);
 }
 
+const dia = (/** @type {string} */ iso) => new Date(iso).toLocaleDateString("pt-BR");
+
+/** Leituras liberadas pelo servidor que venceram ou vencem logo. As que a pessoa conecta aparecem em Sistemas integrados. */
+function renderAcessos(/** @type {Op[]} */ ops) {
+  const avisos = (painel.acessos ?? []).filter((/** @type {any} */ a) => a.via === "operador" && (a.estado === "venceu" || a.estado === "vence_logo"));
+  $("acessos").hidden = !avisos.length;
+  $("acessos").replaceChildren(
+    ...avisos.map((/** @type {any} */ a) => {
+      const op = ops.filter((o) => o.acao.tipo === "renovar" && o.acao.autorizacaoId === a.renovarId).sort((x, y) => y.criadaEm - x.criadaEm)[0];
+      /** @type {(Node | null)[]} */
+      const filhos = [
+        el("p", {}, [el("strong", { texto: a.nome }), document.createTextNode(a.estado === "venceu" ? ` · venceu em ${dia(a.venceEm)}` : ` · vence em ${dia(a.venceEm)}`)]),
+        a.finalidade ? el("p", { classe: "meta", texto: `Para: ${a.finalidade}` }) : null,
+      ];
+      if (!a.renovarId) filhos.push(el("p", { classe: "ajuda", texto: "Para liberar de novo, fale com quem cuida do servidor." }));
+      else if (op?.estado === "pendente") filhos.push(el("p", { classe: "estado", texto: "Renovando…" }));
+      else {
+        if (op?.estado === "recusada" && op.resultado && !op.resultado.ok) filhos.push(el("p", { classe: "erro", texto: op.resultado.mensagem, atributos: { role: "alert" } }));
+        filhos.push(
+          el("p", { classe: "ajuda", texto: "Renovar repete a mesma leitura por mais 30 dias. O aparelho vai pedir para confirmar que é você." }),
+          online ? botao("Renovar", () => renovar(a.renovarId), "botao principal", `Renovar ${a.nome}`) : el("p", { classe: "ajuda", texto: "Renovar precisa de internet." }),
+        );
+      }
+      return el("li", { classe: "autorizacao" }, /** @type {Node[]} */ (filhos.filter(Boolean)));
+    }),
+  );
+}
+
 /** @param {Op[]} ops */
 function renderConexoes(ops) {
   const saindo = new Set(ops.filter((o) => o.estado === "pendente" && o.acao.tipo === "desconectar").map((o) => /** @type {any} */ (o.acao).integracao));
@@ -142,6 +171,12 @@ function renderConexoes(ops) {
         el("p", {}, [el("strong", { texto: c.nome }), document.createTextNode(c.conectada && !saindo.has(c.id) ? " · conectado" : "")]),
         el("p", { classe: "meta", texto: c.explicacao }),
       ];
+      const acesso = (painel.acessos ?? []).find((/** @type {any} */ a) => a.id === c.id);
+      if (c.conectada && acesso?.estado === "venceu") filhos.push(el("p", { classe: "impedimento", texto: `A autorização venceu em ${dia(acesso.venceEm)}. Conecte de novo para o agente voltar a usar.` }));
+      else if (c.conectada && acesso?.estado === "vence_logo") filhos.push(el("p", { classe: "meta", texto: `A autorização vence em ${dia(acesso.venceEm)}. Conectar de novo renova por 30 dias.` }));
+      else if (!c.conectada && acesso?.estado === "desconectado" && acesso.desde) filhos.push(el("p", { classe: "meta", texto: `Desconectado em ${dia(acesso.desde)}.` }));
+      const renovarConexao = c.conectada && (acesso?.estado === "venceu" || acesso?.estado === "vence_logo") && c.disponivel && online;
+      if (renovarConexao && !saindo.has(c.id)) filhos.push(botao("Conectar de novo", () => conectar(c.id), "botao principal", `Conectar de novo: ${c.nome}`));
       if (saindo.has(c.id)) filhos.push(el("p", { classe: "estado", texto: "Desconectando…" }));
       else if (c.conectada) filhos.push(botao("Desconectar", () => agir({ tipo: "desconectar", integracao: c.id }), "botao", `Desconectar ${c.nome}`));
       else if (!c.disponivel) filhos.push(el("p", { classe: "ajuda", texto: "Este servidor ainda não tem conexão com o Google configurada." }));
@@ -365,6 +400,7 @@ function renderParada(/** @type {Op[]} */ ops) {
   /** @type {Node[]} */
   let conteudo;
   if (pendente === "parar" || (p && pendente !== "liberar")) {
+    const desligados = (painel.acessos ?? []).some((/** @type {any} */ a) => a.estado === "desconectado" && a.desde && p && Math.abs(new Date(a.desde).getTime() - new Date(p.desde).getTime()) < 60_000);
     const titulo = pendente === "parar" && !p ? "Parada registrada" : "O agente está parado";
     const detalhe =
       pendente === "parar" && !p
@@ -373,7 +409,7 @@ function renderParada(/** @type {Op[]} */ ops) {
           : "Vai chegar ao servidor assim que este aparelho tiver internet. Enquanto isso, o agente ainda não sabe."
         : p.global
           ? `Parada geral do serviço desde ${hora(p.desde)}. Só o operador libera.`
-          : `Desde ${hora(p.desde)}. Nada que ele pedir será feito até você liberar.`;
+          : `Desde ${hora(p.desde)}. Nada que ele pedir será feito até você liberar.${desligados ? ` Parar também desconectou sistemas: depois de liberar, conecte de novo em "Sistemas integrados".` : ""}`;
     conteudo = [el("p", { classe: "parada-titulo", texto: titulo }), el("p", { texto: detalhe })];
     if (p && !p.global && !pendente)
       conteudo.push(
@@ -386,7 +422,9 @@ function renderParada(/** @type {Op[]} */ ops) {
       );
     caixa.className = "parada ativa";
   } else {
-    conteudo = [botao("Parar o agente agora", () => agir({ tipo: "parar" }), "botao parar"), el("p", { classe: "ajuda", texto: "Um toque para tudo. Pedidos esperando são cancelados." })];
+    const ligados = (painel.conexoes ?? []).filter((/** @type {any} */ c) => c.conectada).map((/** @type {any} */ c) => c.nome);
+    const efeito = ligados.length ? `Pedidos esperando são cancelados e ele perde a conexão com ${ligados.join(", ")}; para voltar, você conecta de novo.` : "Pedidos esperando são cancelados.";
+    conteudo = [botao("Parar o agente agora", () => agir({ tipo: "parar" }), "botao parar"), el("p", { classe: "ajuda", texto: `Um toque para tudo. ${efeito}` })];
     if (pendente === "liberar") conteudo.unshift(el("p", { texto: "Liberação enviando…" }));
     caixa.className = "parada";
   }
@@ -461,16 +499,31 @@ async function drenar() {
   else await render();
 }
 
+/** O aparelho confirma que é a pessoa (passkey). Lança erro se não deu. */
+async function confirmarQueSouEu() {
+  const o = await enviarJson("/api/reautenticar/opcoes");
+  if (o.status !== 200) throw new Error(o.j.mensagem ?? "não deu para confirmar");
+  const r = await enviarJson("/api/reautenticar", { resposta: await usar(o.j) });
+  if (r.status !== 200) throw new Error(r.j.mensagem ?? "não deu para confirmar");
+  painel.reautenticado = true;
+}
+
+/** Renovar dá autoridade ao agente: sempre confirma com a passkey, mesmo com a sessão recente. */
+async function renovar(/** @type {string} */ autorizacaoId) {
+  try {
+    await confirmarQueSouEu();
+  } catch {
+    return avisar("Não deu para confirmar que é você. Nada foi renovado.");
+  }
+  await agir({ tipo: "renovar", autorizacaoId });
+}
+
 /** @param {any} c */
 async function aprovar(c) {
   if (c.exigeReautenticacao && !painel.reautenticado) {
     if (!online) return avisar("Para aprovar uma ação sensível, este aparelho precisa de internet para confirmar que é você.");
     try {
-      const o = await enviarJson("/api/reautenticar/opcoes");
-      if (o.status !== 200) throw new Error(o.j.mensagem ?? "não deu para confirmar");
-      const r = await enviarJson("/api/reautenticar", { resposta: await usar(o.j) });
-      if (r.status !== 200) throw new Error(r.j.mensagem ?? "não deu para confirmar");
-      painel.reautenticado = true;
+      await confirmarQueSouEu();
     } catch {
       return avisar("Não deu para confirmar que é você. O pedido continua esperando.");
     }

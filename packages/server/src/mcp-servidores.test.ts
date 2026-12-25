@@ -229,9 +229,39 @@ describe("MCP genérico: ferramentas das missões", () => {
     const c = montar({ fora: true });
     await c.motor("ana-mcp", (m) => concederMcp(m, c.servidores[0]!, "ana-mcp", T0));
     await c.missao("ana-mcp", "Leads?");
-    const [fim] = await c.processar("ana-mcp", roteiro((p) => { assert.ok(!p.tools.some((t) => t.name.startsWith("motor_iga__"))); return concluir("Sem acesso agora.")(); }, encerrar));
+    const r = roteiro((p) => { assert.ok(!p.tools.some((t) => t.name.startsWith("motor_iga__"))); return concluir("Sem acesso agora.")(); }, encerrar);
+    const [fim] = await c.processar("ana-mcp", r);
     assert.equal(fim!.estado, "completed");
+    // O agente não vê o servidor como conectado: vê que ele não respondeu.
+    assert.doesNotMatch(r.pedidos[0]!.system, /Integrações conectadas: .*motor_iga/);
+    assert.match(r.pedidos[0]!.system, /- Motor \(teste\): liberado, mas não respondeu agora/);
     assert.deepEqual(c.logs, [{ evento: "mcp.indisponivel", servidor: "motor_iga", motivo: "rede" }]);
+  });
+
+  it("o agente sabe o motivo certo: nunca liberado, vencido em tal dia, retirado; liberado, conta como conectado", async () => {
+    const CFG = JSON.stringify([{ ...JSON.parse(CONFIG)[0], usuarios: ["eva-mcp"] }]);
+    const c = montar({ config: CFG });
+    const sistema = async (objetivo: string) => {
+      const r = roteiro(() => concluir("ok")(), encerrar);
+      await c.missao("eva-mcp", objetivo);
+      await c.processar("eva-mcp", r);
+      return r.pedidos[0]!.system;
+    };
+    const conectado = /Integrações conectadas: motor_iga\./;
+    const nunca = await sistema("Leads 1?");
+    assert.match(nunca, /- Motor \(teste\): nunca foi liberado; quem cuida do servidor precisa liberar\./);
+    assert.doesNotMatch(nunca, conectado);
+    await c.motor("eva-mcp", (m) => concederMcp(m, c.servidores[0]!, "eva-mcp", c.clock.now()));
+    const liberado = await sistema("Leads 2?");
+    assert.match(liberado, conectado);
+    assert.doesNotMatch(liberado, /Motor \(teste\)/);
+    c.clock.advance(31 * 24 * 3600 * 1000);
+    const venceu = await sistema("Leads 3?");
+    assert.match(venceu, /- Motor \(teste\): a autorização venceu em 09\/12\/2026; a pessoa renova em "O que os agentes podem fazer", no app\./);
+    assert.doesNotMatch(venceu, conectado);
+    await c.motor("eva-mcp", (m) => retirarMcp(m, "motor_iga", "eva-mcp"));
+    assert.match(await sistema("Leads 4?"), /- Motor \(teste\): a autorização foi retirada em 10\/12\/2026; quem cuida do servidor precisa liberar\./);
+    assert.equal(c.srv.chamadas.length, 0);
   });
 
   it("o log diz o motivo: sem token no ambiente (nem chega à rede) e token recusado pelo servidor", async () => {
