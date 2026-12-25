@@ -63,6 +63,8 @@ import { fromPgPool, migrate } from "@obedient/store-postgres";
 import { agendarMissoes } from "./agendador.ts";
 import { executorDeMissoes } from "./executor.ts";
 import { criarApi } from "./api.ts";
+import { configDefesaCiDoAmbiente, FERRAMENTA_DEFESA_CI, sistemaDefesaCi } from "./defesa-ci.ts";
+import { AGENTE_DEFESA } from "./defesa.ts";
 import { lerFontesExternas } from "./eventos-externos.ts";
 import { servidorHttp } from "./http.ts";
 import { versaoDoAmbiente } from "./saude.ts";
@@ -226,6 +228,31 @@ async function main(argv: string[]) {
     console.log(acao === "conceder" ? `${usuario}: o agente pode VER os deploys de ${cfg.projetos.length} projeto(s) na Vercel por 30 dias, só leitura (aparece no app e pode ser tirado)` : `${usuario}: autoridade de ver deploys retirada`);
     return fechar();
   }
+  if (comando === "defesa-ci") {
+    const [acao, usuario] = resto;
+    const cfg = configDefesaCiDoAmbiente();
+    if (!cfg || cfg.userId !== usuario || acao !== "conceder")
+      throw new Error("defesa-ci: homologação opt-in e usuário exato obrigatórios");
+    const { db, fechar } = banco("OBEDIENT_DATABASE_URL");
+    try {
+      await comoUsuario(db, usuario, async tx => {
+        const motor = motorNaTransacao(tx, { clock: systemClock });
+        const systemId = sistemaDefesaCi(cfg.revision);
+        const agora = systemClock.now();
+        const vigente = (await motor.grants.list(usuario)).some(g =>
+          g.agentId === AGENTE_DEFESA && g.systemId === systemId && g.capability === FERRAMENTA_DEFESA_CI && !g.revokedAt && g.expiresAt > agora);
+        if (vigente) throw new Error("grant já vigente; apenas o usuário pode revogá-lo no app");
+        await motor.grants.grant({
+          userId: usuario, agentId: AGENTE_DEFESA, systemId, capability: FERRAMENTA_DEFESA_CI,
+          purpose: "Ler metadados públicos do CI de um commit autorizado em homologação",
+          limits: { maxRisk: "LOW", autonomousUpTo: "LOW", maxAmount: null, amountField: null },
+          expiresAt: new Date(agora.getTime() + 24*3600*1000),
+        }, operadorDaCli());
+      });
+      console.log("Grant de defesa CI por 24h concedido pelo operador.");
+    } finally { await fechar(); }
+    return;
+  }
   if (comando === "servir") {
     const origin = env("OBEDIENT_ORIGIN");
     if (!origin) throw new Error("defina OBEDIENT_ORIGIN");
@@ -252,10 +279,11 @@ async function main(argv: string[]) {
     const externos = lerFontesExternas(process.env);
     for (const a of externos.avisos) console.log(`eventos externos: ${a}`);
     if (externos.fontes.length) console.log(`eventos externos ligados: ${externos.fontes.map((f) => f.fonte).join(", ")}`);
-    servidorHttp(criarApi(db, { rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
+    const defesaCi = configDefesaCiDoAmbiente();
+    servidorHttp(criarApi(db, { ...(defesaCi ? { defesaCi } : {}), rpName: "OBEDIENT", rpId, origin, versao, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
     return;
   }
-  throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");
+  throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | defesa-ci conceder <usuario> | parada ver|ligar <motivo>|liberar | servir");
 }
 
 main(process.argv.slice(2)).catch((e) => {
