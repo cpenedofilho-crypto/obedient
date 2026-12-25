@@ -26,6 +26,7 @@ agendador (a cada 30 s, papel do operador)
   - a identificação das mensagens da pessoa (Art. 5º);
   - o que a memória pode usar (só as categorias que a pessoa ligou);
   - a data no fuso dela;
+  - os sistemas que ele não alcança agora, com o motivo e o que resolve (`acessos.ts`; ver `integracoes.md`);
   - o pedido.
 - **Ferramentas:** só as das integrações que a pessoa **conectou**, mais `concluir_missao`.
 - **Cada ferramenta do Google passa pelo Ethics Engine.** Sem grant, ela é negada. Acima da
@@ -35,6 +36,8 @@ agendador (a cada 30 s, papel do operador)
 - **O desfecho é dito pelo agente,** com `concluir_missao`: `feito`, `nao_sei` ou `nao_consegui`, e
   a explicação para a pessoa. **Terminar sem chamar não é "feito"** (Art. 5º). A tentativa conta como
   falha, e a próxima continua a conversa pedindo o desfecho.
+- **Falta de acesso a uma parte não encerra o resto:** as instruções pedem a parte que dá para fazer (plano,
+  rascunho, análise) e o que falta. Se o dado ou a ação pedida não aconteceu, o desfecho segue `nao_consegui`.
 
 ## Pedido de aprovação: a mesma tentativa continua
 

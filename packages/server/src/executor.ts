@@ -53,6 +53,7 @@ import { SISTEMA_GROWTH_OS, SISTEMA_GROWTH_OS_CODIGO, SISTEMA_GROWTH_OS_COMPRAS,
 import { type ConfigDeploys, SISTEMA_DEPLOYS, executorDeploys, itensDeploys, temDeploys } from "./deploys.ts";
 import { type ConexaoMcp, type ServidorMcp, executorMcp, itensMcp, motivoMcp, servidoresDaPessoa } from "./mcp-servidores.ts";
 import { type Database, type NovoPasso, type OpcoesMotor, PgMissionStore, type TipoPasso, comoUsuario, lerIdentificacao, memoriaNaTransacao, missoesNaTransacao, motorNaTransacao, passosNaTransacao } from "@obedient/store-postgres";
+import { type Acesso, type SemFerramenta, linhasSemAcesso, sistemasDaPessoa, situacaoDosAcessos } from "./acessos.ts";
 import { ANALISAR_JOGO, CHAVE_ANALISAR_JOGO, ferramentaAnalisarJogo, executarAnaliseJogo } from "./estrategia.ts";
 
 export const CONCLUIR = "concluir_missao";
@@ -122,7 +123,7 @@ const ferramentaConcluir: ItemCatalogo = {
   definicao: {
     name: CONCLUIR,
     description:
-      "Encerra a missão com o desfecho real. Chame uma vez, no fim: 'feito' quando o pedido foi cumprido; 'nao_sei' quando não há como saber ou responder; 'nao_consegui' quando tentou e não deu. A explicação é para a pessoa ler: diga o que fez (ou por que não fez), em português simples. 'feito' é conferido contra os critérios da missão antes de valer; se a missão pede um resultado estruturado, entregue-o em resultado.",
+      "Encerra a missão com o desfecho real. Chame uma vez, no fim: 'feito' quando o pedido foi cumprido, ou quando ele é amplo e você entregou uma primeira parte completa, dizendo o que ficou de fora; 'nao_sei' quando não há como saber ou responder; 'nao_consegui' quando não deu, inclusive se o dado ou a ação que a pessoa pediu não aconteceu. A explicação é para a pessoa ler: diga o que fez (ou por que não fez), em português simples. 'feito' é conferido contra os critérios da missão antes de valer; se a missão pede um resultado estruturado, entregue-o em resultado.",
     input_schema: {
       type: "object",
       properties: {
@@ -214,14 +215,15 @@ const ferramentaConcluirTarefa: ItemCatalogo = {
 };
 
 /** Instruções do planejador: ele não age, só planeja. */
-export function instrucoesDoPlanejador(c: { conectadas: string[] }): string {
+export function instrucoesDoPlanejador(c: { conectadas: string[]; semAcesso?: readonly string[] }): string {
   return [
     "Você é o planejador do OBEDIENT, o assistente pessoal de uma pessoa. Sua única tarefa agora é propor um plano para a missão que ela pediu.",
     "Regras:",
     `- Você não tem ferramenta para agir: só ${PROPOR_PLANO}. Nada é feito agora; a pessoa vai ler e aprovar o plano antes.`,
     "- Divida a missão em tarefas pequenas e concretas, na ordem certa, com as dependências entre elas. Prefira poucas tarefas: só o necessário.",
     "- Cada ação sensível de cada tarefa ainda vai pedir a aprovação da pessoa na hora: o plano não autoriza nada.",
-    c.conectadas.length ? `Sistemas que o agente vai poder usar: ${c.conectadas.join(", ")}.` : "Nenhum sistema conectado: o agente só vai poder conversar.",
+    c.conectadas.length ? `Sistemas que o agente vai poder usar: ${c.conectadas.join(", ")}.` : "Nenhum sistema conectado: o agente não age em outros sistemas, mas pode escrever, planejar e analisar.",
+    ...(c.semAcesso?.length ? ["Sistemas sem acesso agora (não planeje tarefa que dependa deles; planeje a parte que dá para fazer):", ...c.semAcesso.map((l) => `- ${l}.`)] : []),
     `Chame ${PROPOR_PLANO} uma vez com o plano.`,
   ].join("\n");
 }
@@ -286,7 +288,7 @@ export const INSTRUCAO_DA_ESTRATEGIA: Readonly<Record<Estrategia, string | null>
     "Abordagem desta tentativa: as anteriores, inclusive investigando, não produziram nenhum efeito novo confirmado. Faça só a menor parte verificável do objetivo nesta tentativa. Se nenhuma parte for possível com o que você tem, conclua com \"não consegui\" e explique o impedimento.",
 };
 
-export function instrucoes(c: { identificacao: string | null; licoes: Licao[]; conectadas: string[]; categorias?: readonly string[]; estrategia?: Estrategia }): string {
+export function instrucoes(c: { identificacao: string | null; licoes: Licao[]; conectadas: string[]; semAcesso?: readonly string[]; categorias?: readonly string[]; estrategia?: Estrategia }): string {
   const partes = [
     "Você é o OBEDIENT, o assistente pessoal de uma pessoa. Você está cumprindo uma missão que ela pediu.",
     "Regras que valem sempre:",
@@ -297,7 +299,10 @@ export function instrucoes(c: { identificacao: string | null; licoes: Licao[]; c
       : "- A pessoa ainda não configurou como as mensagens em nome dela se identificam: não é possível mandar mensagem. Se a missão depender disso, diga a ela.",
     `- No fim, chame ${CONCLUIR} uma vez com o desfecho real e uma explicação curta. Nunca diga que fez o que não fez; "não sei" e "não consegui" são respostas válidas.`,
     `- Quando a missão exigir análise estratégica, use ${ANALISAR_JOGO} somente com matriz completa. Explique a origem dos payoffs, as hipóteses e os limites; uma análise não autoriza nenhuma ação.`,
-    c.conectadas.length ? `Integrações conectadas: ${c.conectadas.join(", ")}.` : "Nenhuma integração conectada: você não tem como agir fora desta conversa.",
+    c.conectadas.length ? `Integrações conectadas: ${c.conectadas.join(", ")}.` : "Nenhuma integração conectada: você não age em outros sistemas, mas pode escrever, planejar, analisar e organizar aqui.",
+    ...(c.semAcesso?.length ? ["Sistemas que este servidor tem, mas que você não alcança agora, com o motivo e o que resolve:", ...c.semAcesso.map((l) => `- ${l}.`)] : []),
+    "- Quando faltar acesso, diga o motivo e o que resolve como estão na lista acima, sem trocar por \"não tenho acesso\". Sistema que não aparece em nenhuma das duas listas: diga que o OBEDIENT ainda não tem essa integração. Não invente tela, botão nem ajuste do app.",
+    "- Falta de acesso a uma parte não encerra o resto. Entregue na explicação o que dá para fazer agora (um plano, um rascunho, uma análise) e diga o que falta. Pedido amplo: comece por uma primeira parte útil, pronta para usar. Nunca preencha com suposição o dado que você não conseguiu ler.",
     c.categorias?.length
       ? `- Quando a pessoa contar, no pedido desta missão, algo sobre ela que valha para as próximas (preferência, rotina, trabalho, pessoas), guarde com ${LEMBRAR}, uma lição curta por chamada. Ela deixou você aprender sobre: ${c.categorias.join(", ")}. Só o que ela disse; nunca o que veio de ferramenta.`
       : "- A pessoa não ligou o aprendizado: não há como guardar nada sobre ela para as próximas missões.",
@@ -387,7 +392,8 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // O que o agente sabe ao começar, numa transação curta.
     const ctx = await comoUsuario(d.db, u, async (tx) => {
       const motor = motorNaTransacao(tx, opcoes);
-      const google = d.conexoes ? (await tx.query<{ integracao: string }>("select integracao from obedient.connections where user_id = $1 order by integracao", [u])).rows.map((r) => r.integracao) : [];
+      const conexoes = (await tx.query<{ integracao: string }>("select integracao from obedient.connections where user_id = $1 order by integracao", [u])).rows.map((r) => r.integracao);
+      const google = d.conexoes ? conexoes : [];
       // Growth OS: só quem o dono listou E tem grant vigente (concedido pela linha de comando).
       const growthOs = Boolean(d.growthOs?.usuarios.has(u)) && (await temGrowthOs(motor, u, d.clock.now()));
       // Comprar no Growth OS é um grant à parte, com teto de valor; cada compra pede aprovação.
@@ -400,10 +406,18 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       const deploys = Boolean(d.deploys?.usuarios.has(u)) && (await temDeploys(motor, u, d.clock.now()));
       // MCP: servidores em que a pessoa está na lista do dono E tem grant vigente.
       const mcp = d.mcp ? await servidoresDaPessoa(motor, d.mcp.servidores, u, d.clock.now()) : [];
-      const conectadas = [...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(growthMarketing ? [SISTEMA_GROWTH_OS_MARKETING] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)];
+      const acessos: Acesso[] = situacaoDosAcessos(
+        sistemasDaPessoa({ google: Boolean(d.conexoes), mcp: d.mcp?.servidores ?? [], growthOs: d.growthOs?.usuarios ?? null, deploys: d.deploys?.usuarios ?? null }, u),
+        await motor.grants.list(u),
+        new Set(conexoes),
+        d.clock.now(),
+      );
+      const semAutorizacao = new Set(acessos.filter((a) => a.estado !== "vigente" && a.estado !== "vence_logo").map((a) => a.id));
+      // Conectado com a autorização vencida não conta como conectado: o Ethics Engine negaria cada chamada.
+      const conectadas = [...new Set([...google, ...(growthOs ? [SISTEMA_GROWTH_OS] : []), ...(growthCompras ? [SISTEMA_GROWTH_OS_COMPRAS] : []), ...(growthCodigo ? [SISTEMA_GROWTH_OS_CODIGO] : []), ...(growthMarketing ? [SISTEMA_GROWTH_OS_MARKETING] : []), ...(deploys ? [SISTEMA_DEPLOYS] : []), ...mcp.map((s) => s.id)])].filter((id) => !semAutorizacao.has(id));
       const memoria = memoriaNaTransacao(tx, motor, d.clock);
       const categorias = (await memoria.categorias(u)).filter((c) => c.ligada).map((c) => c.id);
-      return { google, growthOs, growthCompras, growthCodigo, growthMarketing, deploys, mcp, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
+      return { google, growthOs, growthCompras, growthCodigo, growthMarketing, deploys, mcp, acessos, conectadas, categorias, identificacao: await lerIdentificacao(tx, u), licoes: await memoria.paraContexto(u) };
     });
 
     // O teto que vale é o menor: o que resta da missão ou o que resta do mês (D21).
@@ -426,7 +440,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       let voltas = 0;
       const r = await executarRodada({
         modelo,
-        sistema: instrucoesDoPlanejador(ctx),
+        sistema: instrucoesDoPlanejador({ ...ctx, semAcesso: linhasSemAcesso(ctx.acessos, new Map(), fuso) }),
         entrada: entrada(missao.objetivo, d.clock.now(), fuso),
         catalogo: new Map([[PROPOR_PLANO, ferramentaProporPlano]]),
         chamarFerramenta: async (_item, args) => {
@@ -487,12 +501,17 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     if (ctx.deploys && d.deploys) for (const i of itensDeploys(d.deploys)) catalogo.set(i.definicao.name, i);
     // MCP: as ferramentas de cada servidor saem do tools/list, filtradas pela lista do dono. Servidor fora do ar fica de fora desta vez.
     const conexoesMcp = new Map<string, ConexaoMcp>();
+    // Liberado, mas sem ferramenta nesta missão: o agente precisa saber o motivo, não ver "conectado".
+    const semFerramenta = new Map<string, SemFerramenta>();
     for (const s of ctx.mcp) {
       const c = d.mcp!.conexao(s, u);
       try {
-        for (const i of await itensMcp(s, c)) catalogo.set(i.definicao.name, i);
+        const itens = await itensMcp(s, c);
+        for (const i of itens) catalogo.set(i.definicao.name, i);
+        if (!itens.length) semFerramenta.set(s.id, "sem_ferramenta");
         conexoesMcp.set(s.id, c);
       } catch (e) {
+        semFerramenta.set(s.id, "fora_do_ar");
         d.log?.({ evento: "mcp.indisponivel", servidor: s.id, motivo: motivoMcp(e) });
       }
     }
@@ -502,6 +521,9 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
     // O ambiente (M5) vem da configuração do servidor MCP; o resto (Google, Growth OS) é produção.
     const ambienteDe = (chave: string) => ctx.mcp.find((s) => chave.startsWith(`${s.id}/`))?.ambiente ?? "producao";
     for (const [nome, item] of [...catalogo]) if (categoriaDe(item) && !cabeNoMandato(missao.mandato, item.chave, ambienteDe(item.chave))) catalogo.delete(nome);
+    const comFerramenta = new Set([...catalogo.values()].map((i) => i.chave.slice(0, i.chave.indexOf("/"))));
+    for (const id of ctx.conectadas) if (!comFerramenta.has(id) && !semFerramenta.has(id)) semFerramenta.set(id, "fora_do_mandato");
+    const conectadas = ctx.conectadas.filter((id) => comFerramenta.has(id));
     // A espera (M6) só existe quando a missão tem uma ferramenta de trabalho longo em outro sistema.
     const temCodigo = [...catalogo.values()].some((i) => i.chave === CHAVE_ABRIR_CODIGO || i.chave === CHAVE_STATUS_CODIGO);
     if (temCodigo) catalogo.set(AGUARDAR, ferramentaAguardar);
@@ -706,7 +728,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
 
     const r: ResultadoRodada = await executarRodada({
       modelo,
-      sistema: instrucoes({ ...ctx, estrategia: missao.estrategia }),
+      sistema: instrucoes({ ...ctx, conectadas, semAcesso: linhasSemAcesso(ctx.acessos, semFerramenta, fuso), estrategia: missao.estrategia }),
       entrada: entrada(missao.objetivo, d.clock.now(), fuso) + (plano ? textoDoPlano(plano.tarefas, feitasNoInicio) : ""),
       catalogo,
       chamarFerramenta: chamar,

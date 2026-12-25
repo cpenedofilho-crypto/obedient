@@ -15,6 +15,7 @@ import { type Criterio, problemasDoMandato, problemasDosCriterios } from "@obedi
 import { CONSTITUTION_VERSION } from "@obedient/ethics-engine";
 import { type Sessao, apagarMeusDados, contestar, gravarIdentificacao } from "@obedient/store-postgres";
 import { INTEGRACOES, retirarAutoridade, tirarConexoes } from "@obedient/integrations";
+import { type SistemaDoServidor, renovarAcesso } from "./acessos.ts";
 import type { Contexto } from "./contexto.ts";
 
 /** O agente que trabalha nas missões que a pessoa pede pelo app. */
@@ -26,6 +27,7 @@ export type Acao =
   | { opId: string; tipo: "parar" }
   | { opId: string; tipo: "liberar" }
   | { opId: string; tipo: "revogar"; autorizacaoId: string }
+  | { opId: string; tipo: "renovar"; autorizacaoId: string }
   | { opId: string; tipo: "ligar_aprendizado"; categoria: string; especifico?: boolean }
   | { opId: string; tipo: "desligar_aprendizado"; categoria: string }
   | { opId: string; tipo: "esquecer"; licaoId: string }
@@ -63,6 +65,7 @@ export function lerAcao(corpo: unknown, outras: readonly string[] = []): Acao | 
       id("propostaId");
       break;
     case "revogar":
+    case "renovar":
       id("autorizacaoId");
       break;
     case "ligar_aprendizado":
@@ -137,6 +140,11 @@ const MENSAGEM: Partial<Record<string, string>> = {
 
 /** Quando a mesma recusa quer dizer outra coisa conforme a ação. */
 const MENSAGEM_POR_TIPO: Partial<Record<Acao["tipo"], Partial<Record<string, string>>>> = {
+  renovar: {
+    STRONG_AUTH_REQUIRED: "Confirme que é você com a passkey e toque em Renovar de novo.",
+    GRANT_NOT_FOUND: "Essa autorização não pode ser renovada por aqui. Atualize a página.",
+    EMERGENCY_STOP: "O agente está parado. Libere o agente antes de renovar.",
+  },
   esquecer: { PROPOSAL_NOT_FOUND: "Essa lição já tinha sido apagada." },
   contestar: { PROPOSAL_NOT_FOUND: "Essa entrada não existe na sua trilha." },
   cancelar_missao: { PROPOSAL_NOT_FOUND: "Essa missão não existe mais.", PROPOSAL_NOT_PENDING: "Essa missão já tinha terminado." },
@@ -146,7 +154,7 @@ const MENSAGEM_POR_TIPO: Partial<Record<Acao["tipo"], Partial<Record<string, str
   recusar_plano: { PROPOSAL_NOT_FOUND: "Essa missão não existe mais.", PROPOSAL_NOT_PENDING: "Esse plano não está mais esperando você." },
 };
 
-async function executar(ctx: Contexto, s: Sessao, a: Acao): Promise<void> {
+async function executar(ctx: Contexto, s: Sessao, a: Acao, sistemas: readonly SistemaDoServidor[]): Promise<void> {
   const { tx, motor: m, memoria, missoes, clock } = ctx;
   const eu = { id: s.userId, kind: "user" as const, strongAuth: s.strongAuth };
   switch (a.tipo) {
@@ -176,6 +184,23 @@ async function executar(ctx: Contexto, s: Sessao, a: Acao): Promise<void> {
         outcome: "revoked",
         grantId: a.autorizacaoId,
         reasons: [revogados.length > 1 ? `junto com ${revogados.length - 1} repassada(s) a outro agente` : "pelo app"],
+        constitutionVersion: CONSTITUTION_VERSION,
+      });
+      return;
+    }
+    case "renovar": {
+      // Dar autoridade ao agente é ato da pessoa: sessão com passkey recente, e nunca com o agente parado.
+      if (!s.strongAuth) throw new ObedientError("STRONG_AUTH_REQUIRED", "renovar exige reautenticação");
+      if (await m.stop.blockingScope(s.userId)) throw new ObedientError("EMERGENCY_STOP", "agente parado");
+      const nova = await renovarAcesso(m, sistemas, s.userId, a.autorizacaoId, clock.now());
+      await m.audit.record({
+        userId: s.userId,
+        actor: `user:${s.userId}`,
+        event: "grant.renew",
+        outcome: "info",
+        ...(nova.systemId ? { systemId: nova.systemId } : {}),
+        grantId: nova.id,
+        reasons: [`no lugar de ${a.autorizacaoId}`],
         constitutionVersion: CONSTITUTION_VERSION,
       });
       return;
@@ -231,16 +256,16 @@ async function executar(ctx: Contexto, s: Sessao, a: Acao): Promise<void> {
 
 /**
  * Faz a ação uma vez só. Roda dentro da transação do usuário: a ação, a trilha e o registro do
- * resultado entram juntos no commit.
+ * resultado entram juntos no commit. `sistemas`: os que este servidor tem para a pessoa (só para renovar).
  */
-export async function aplicarAcao(ctx: Contexto, s: Sessao, a: Acao): Promise<{ resultado: ResultadoAcao; repetida: boolean }> {
+export async function aplicarAcao(ctx: Contexto, s: Sessao, a: Acao, sistemas: readonly SistemaDoServidor[] = []): Promise<{ resultado: ResultadoAcao; repetida: boolean }> {
   const { tx, clock } = ctx;
   const ja = await tx.query<{ result: ResultadoAcao }>("select result from obedient.client_ops where user_id = $1 and op_id = $2", [s.userId, a.opId]);
   if (ja.rows[0]) return { resultado: ja.rows[0].result, repetida: true };
 
   let resultado: ResultadoAcao;
   try {
-    await executar(ctx, s, a);
+    await executar(ctx, s, a, sistemas);
     resultado = { ok: true, tipo: a.tipo };
   } catch (e) {
     if (!(e instanceof ObedientError)) throw e; // infraestrutura: rollback, o aparelho tenta de novo

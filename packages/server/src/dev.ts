@@ -80,6 +80,8 @@ export async function subirDev(porta = 3010, usuario = "ana.praca"): Promise<Dev
     rpName: "OBEDIENT (desenvolvimento)",
     rpId: "localhost",
     origin: url,
+    // A agenda fictícia conta como sistema liberado pelo servidor: vence em 8 h, então o app oferece renovar.
+    acessos: { mcp: [{ id: "agenda", nome: "Agenda da loja", usuarios: new Set([usuario]) }] },
     google: {
       cofre: new Cofre(lerChaves(`dev:${Cofre.novaChave()}`)),
       cliente: { clientId: "desenvolvimento.apps.googleusercontent.com", clientSecret: "segredo-de-desenvolvimento", redirectUri: `${url}/api/conexoes/retorno` },
