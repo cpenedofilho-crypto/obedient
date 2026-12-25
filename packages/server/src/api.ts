@@ -26,6 +26,7 @@ import { montarPainel } from "./painel.ts";
 import { type ConfigPasskey, Passkeys } from "./passkeys.ts";
 import { rotaDeSaude } from "./saude.ts";
 import { type FonteExterna, ROTA_EVENTOS_EXTERNOS, receberEventoExterno } from "./eventos-externos.ts";
+import { ROTA_DEFESA, prepararCatalogoDefesa, triarDefesa, type ConfigDefesaHomologacao } from "./defesa.ts";
 import { ACOES_QUE_GASTAM, ACOES_SEM_LIMITE, LIMITES_PADRAO, LimiteDeTaxa, type Limites } from "./limite.ts";
 
 export const COOKIE = "__Host-obedient";
@@ -60,6 +61,8 @@ export interface ConfigApi extends ConfigPasskey {
   versao?: string | null;
   /** Fontes de eventos externos (eventos-externos.ts). Ausente ou vazio: a rota não existe. */
   eventosExternos?: readonly FonteExterna[];
+  /** Fixtures sintéticas explicitamente injetadas por homologação. Nunca configurado pelo runtime de produção. */
+  defesaHomologacao?: ConfigDefesaHomologacao;
   /** Optional trusted onboarding service; must enforce tenant membership. */
   whatsappOnboarding?: { register(actorId: string, binding: { tenantId: string; wabaId: string; phoneId: string }): Promise<"registered" | "denied" | "conflict"> };
 }
@@ -88,6 +91,7 @@ const cookieDeSessao = (token: string, maxAgeS: number) => `${COOKIE}=${token}; 
 const cookieApagado = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
 
 export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemClock) {
+  const defesa = cfg.defesaHomologacao && process.env.NODE_ENV !== "production" ? prepararCatalogoDefesa(cfg.defesaHomologacao) : null;
   const sessoes = new Sessoes(db, clock);
   const passkeys = new Passkeys(db, cfg, clock);
   const conexoes = cfg.google ? new Conexoes(db, cfg.google.cofre, cfg.google.cliente, cfg.google.fetch ?? fetch, clock) : null;
@@ -217,6 +221,19 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     const atual = await sessaoDo(p);
     if (!atual) return erro(401, "sessao", "entre de novo com a sua passkey");
     const { s, token } = atual;
+
+    if (p.method === "POST" && caminho === ROTA_DEFESA) {
+      if (!defesa) return erro(404, "rota", "não existe");
+      const l = limite.tentar(`defesa:${s.userId}`, limites.acoes);
+      if (!l.ok) return devagar(l.tentarEmS);
+      const input = comCorpo(p);
+      const r = await comoUsuario(db, s.userId, (tx) =>
+        triarDefesa(contexto(tx, opcoesMotor, clock).motor, s.userId, defesa, input));
+      if (r.status === "ok") return json(200, r);
+      if (r.status === "invalid") return erro(400, "defesa", "pedido inválido");
+      if (r.status === "unavailable") return erro(503, "defesa", "triagem indisponível");
+      return erro(403, "defesa", "triagem não autorizada");
+    }
 
     if (p.method === "POST" && caminho === "/api/whatsapp/numbers") {
       if (!cfg.whatsappOnboarding) return erro(404, "rota", "não existe");
