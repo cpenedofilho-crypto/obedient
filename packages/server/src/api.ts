@@ -26,6 +26,7 @@ import { montarPainel } from "./painel.ts";
 import { type ConfigPasskey, Passkeys } from "./passkeys.ts";
 import { rotaDeSaude } from "./saude.ts";
 import { type FonteExterna, ROTA_EVENTOS_EXTERNOS, receberEventoExterno } from "./eventos-externos.ts";
+import { ROTA_DEFESA_CI, triarCi, type ConfigDefesaCi } from "./defesa-ci.ts";
 import { ROTA_DEFESA, prepararCatalogoDefesa, triarDefesa, type ConfigDefesaHomologacao } from "./defesa.ts";
 import { ACOES_QUE_GASTAM, ACOES_SEM_LIMITE, LIMITES_PADRAO, LimiteDeTaxa, type Limites } from "./limite.ts";
 
@@ -63,6 +64,7 @@ export interface ConfigApi extends ConfigPasskey {
   eventosExternos?: readonly FonteExterna[];
   /** Fixtures sintéticas explicitamente injetadas por homologação. Nunca configurado pelo runtime de produção. */
   defesaHomologacao?: ConfigDefesaHomologacao;
+  defesaCi?: ConfigDefesaCi;
   /** Optional trusted onboarding service; must enforce tenant membership. */
   whatsappOnboarding?: { register(actorId: string, binding: { tenantId: string; wabaId: string; phoneId: string }): Promise<"registered" | "denied" | "conflict"> };
 }
@@ -221,6 +223,18 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     const atual = await sessaoDo(p);
     if (!atual) return erro(401, "sessao", "entre de novo com a sua passkey");
     const { s, token } = atual;
+
+    if (p.method === "POST" && caminho === ROTA_DEFESA_CI) {
+      const ci = cfg.defesaCi;
+      if (!ci || process.env.RAILWAY_ENVIRONMENT_NAME === "production" || (process.env.NODE_ENV === "production" && process.env.RAILWAY_ENVIRONMENT_NAME !== "homologacao")) return erro(404, "rota", "não existe");
+      const l = limite.tentar(`defesa-ci:${s.userId}`, { maximo: 3, janelaMs: 60_000 });
+      if (!l.ok) return devagar(l.tentarEmS);
+      const r = await comoUsuario(db, s.userId, tx => triarCi(contexto(tx, opcoesMotor, clock).motor, s.userId, ci, comCorpo(p)));
+      if (r.status === "ok") return json(200, r);
+      if (r.status === "invalid") return erro(400, "defesa", "pedido inválido");
+      if (r.status === "unavailable") return erro(503, "defesa", "triagem indisponível");
+      return erro(403, "defesa", "triagem não autorizada");
+    }
 
     if (p.method === "POST" && caminho === ROTA_DEFESA) {
       if (!defesa) return erro(404, "rota", "não existe");
