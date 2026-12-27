@@ -91,9 +91,10 @@ export async function preparar(db: Database, dono: URL, env: Ambiente): Promise<
       const chamadas = await l.listar();
       feito.push(`orçamento: já existia, US$ ${(o.disponivelMicros / 1e6).toFixed(4)} livre de US$ ${(o.limiteMicros / 1e6).toFixed(4)}; chamadas registradas: ${chamadas.length}`);
       // O mesmo que `live ver`: tempos, custo e uso. Conteúdo da conversa não existe no banco.
+      const validade = new Map((await tx.query<{ id: string; em: Date | null }>("select id, provider_expira_em as em from obedient.live_sessions where user_id = $1", [usuario])).rows.map((v) => [v.id, v.em]));
       for (const c of chamadas)
         feito.push(
-          `chamada ${JSON.stringify({ id: c.id, estado: c.estado, motivo: c.motivo, inicio: c.despachadaEm, fim: c.terminadaEm, camera: c.cameraUsada, reservado: c.reservadoMicros, estimado: c.estimadoMicros, confirmado: c.confirmadoMicros, faturado: c.faturadoMicros, uso: c.uso, medidas: c.medidas })}`,
+          `chamada ${JSON.stringify({ id: c.id, estado: c.estado, motivo: c.motivo, inicio: c.despachadaEm, fim: c.terminadaEm, camera: c.cameraUsada, reservado: c.reservadoMicros, estimado: c.estimadoMicros, confirmado: c.confirmadoMicros, faturado: c.faturadoMicros, uso: c.uso, medidas: c.medidas, limite_do_provedor: validade.get(c.id) })}`,
         );
       return;
     }
