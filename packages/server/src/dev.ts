@@ -45,7 +45,7 @@ export interface Dev {
 export async function subirDev(porta = 3010, usuario = "ana.praca", o: { live?: Partial<Tempos> } = {}): Promise<Dev> {
   const banco = await bancoDeTeste();
   const openai = o.live ? await new OpenAIFalsa().subir() : null;
-  const live = openai && criarLive(banco.db, { usuario, organizacao: "casa-bertoldi", provedor: provedorOpenAI(CHAVE_FALSA, openai.base), tempos: o.live! }, {}, systemClock, () => {});
+  const live = openai && criarLive(banco.db, { modo: "piloto", usuario, organizacao: "casa-bertoldi", provedor: provedorOpenAI(CHAVE_FALSA, openai.base), tempos: o.live! }, {}, systemClock, () => {});
   if (live) await comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).abrirOrcamento(tenantDoLive("casa-bertoldi"), TETO_PILOTO_MICROS));
   // A origem depende da porta real (porta 0 = o sistema escolhe), então a API nasce depois do listen.
   let api: ReturnType<typeof criarApi> | null = null;

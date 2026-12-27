@@ -20,38 +20,67 @@ import { type FimLive, MODELO_LIVE, PRAZO_MS, type ProvedorLive, type Supervisao
 export const ROTA_LIVE = "/api/live/";
 export const SISTEMA_LIVE = "openai_live";
 export const FERRAMENTA_LIVE = "live.iniciar_chamada";
-export const FINALIDADE_LIVE = "conversa ao vivo do piloto";
+export const FINALIDADE_LIVE = "conversa ao vivo";
 /** US$ 1 para o piloto inteiro. O ambiente não aumenta: é constante de propósito. */
 export const TETO_PILOTO_MICROS = 1_000_000;
-/**
- * Menos que isto livre e não começa outra. Cobre o pior caso com o encerramento falhando: 90 s, mais o
- * fechamento, mais 60 s até a pausa automática e meia hora no preço de espera.
- */
-export const LIVRE_MINIMO_MICROS = 800_000;
-const VALIDADE_MS = 10 * 60_000;
+/** US$ 5 por mês na produção (decisão do responsável, 27/12/2026). Também não vem do ambiente. */
+export const TETO_MENSAL_MICROS = 5_000_000;
 
-export const tenantDoLive = (organizacao: string) => `live:${organizacao}`;
+export type ModoLive = "piloto" | "mensal";
+/**
+ * `livreMinimoMicros`: menos que isto livre e não começa outra. Uma chamada inteira (3 min), o fechamento e
+ * os 60 s até a pausa automática custam até US$ 0,29; o resto cobre a sessão em espera enquanto o servidor
+ * insiste em encerrar (10 min no mensal, 25 min no piloto). Por isso o teto não acaba no meio de uma chamada.
+ */
+export const LIMITES: Record<ModoLive, { tetoMicros: number; livreMinimoMicros: number }> = {
+  piloto: { tetoMicros: TETO_PILOTO_MICROS, livreMinimoMicros: 800_000 },
+  mensal: { tetoMicros: TETO_MENSAL_MICROS, livreMinimoMicros: 500_000 },
+};
+/** Quanto tempo a pessoa tem para iniciar depois de liberar. */
+const VALIDADE_MS = 10 * 60_000;
+/** A sessão mais longa do provedor, medida em 27/12/2026 (2 h), para quando ele não disser a dele. */
+const SESSAO_MAXIMA_MS = 2 * 60 * 60_000;
+
+/** De onde sai o dinheiro: o orçamento do piloto, único, ou o do mês corrente (no fuso das pessoas). */
+export function tenantDoLive(organizacao: string, modo: ModoLive = "piloto", agora = new Date(), fuso = "America/Sao_Paulo"): string {
+  if (modo === "piloto") return `live:${organizacao}`;
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: fuso, year: "numeric", month: "2-digit" }).formatToParts(agora);
+  const de = (t: string) => p.find((x) => x.type === t)!.value;
+  return `live:${organizacao}:${de("year")}-${de("month")}`;
+}
 
 export interface ConfigLive {
-  /** A única pessoa do piloto e a organização dela: do ambiente, nunca do pedido. */
+  modo: ModoLive;
+  /** A única pessoa que usa o Live e a organização dela: do ambiente, nunca do pedido. */
   usuario: string;
   organizacao: string;
   provedor: ProvedorLive;
   tempos?: Partial<Tempos>;
 }
 
+/**
+ * Homologação é sempre o piloto de US$ 1, mesmo com o resto da configuração de produção. O orçamento mensal
+ * só existe no ambiente de produção da hospedagem. Em qualquer outro lugar, o Live não liga.
+ */
+export function modoDoAmbiente(env: Record<string, string | undefined> = process.env): ModoLive {
+  const producao = env.RAILWAY_ENVIRONMENT_NAME?.trim() === "production";
+  const homologacao = env.OBEDIENT_AMBIENTE?.trim() === "homologacao";
+  if (homologacao && !producao) return "piloto";
+  if (producao && !homologacao) return "mensal";
+  throw new Error("OBEDIENT_LIVE só liga na produção ou em homologação (OBEDIENT_AMBIENTE=homologacao)");
+}
+
 /** OBEDIENT_LIVE=ligado e tudo o que ele exige. Faltou algo: erro na subida, não uma chamada pela metade. */
 export function configLiveDoAmbiente(env: Record<string, string | undefined> = process.env): ConfigLive | null {
   const v = (k: string) => env[k]?.trim() || undefined;
   if (v("OBEDIENT_LIVE") !== "ligado") return null;
-  // Piloto: o Railway publica a main sozinho em produção. Lá ele não liga nem com a variável posta.
-  if (v("OBEDIENT_AMBIENTE") !== "homologacao" || v("RAILWAY_ENVIRONMENT_NAME") === "production") throw new Error("OBEDIENT_LIVE só liga em homologação (OBEDIENT_AMBIENTE=homologacao)");
+  const modo = modoDoAmbiente(env);
   const usuario = v("OBEDIENT_LIVE_USUARIO");
   const organizacao = v("OBEDIENT_LIVE_ORGANIZACAO");
   const chave = v("OBEDIENT_LIVE_OPENAI_KEY");
   if (!usuario || !organizacao || !chave) throw new Error("OBEDIENT_LIVE=ligado exige OBEDIENT_LIVE_USUARIO, OBEDIENT_LIVE_ORGANIZACAO e OBEDIENT_LIVE_OPENAI_KEY");
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(organizacao)) throw new Error("OBEDIENT_LIVE_ORGANIZACAO: letras minúsculas, números, ponto, hífen e sublinhado");
-  return { usuario, organizacao, provedor: provedorOpenAI(chave) };
+  return { modo, usuario, organizacao, provedor: provedorOpenAI(chave) };
 }
 
 export interface RespostaLive {
@@ -79,18 +108,22 @@ export function problemaDaOferta(sdp: unknown): string | null {
 
 export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMotor, clock: Clock, log: (e: Record<string, unknown>) => void = (e) => console.log(JSON.stringify(e))) {
   const tempos: Tempos = { ...TEMPOS, ...cfg.tempos };
-  const tenant = tenantDoLive(cfg.organizacao);
+  const { tetoMicros, livreMinimoMicros } = LIMITES[cfg.modo];
+  /** O orçamento de agora. Uma chamada guarda o dela: virar o mês no meio não muda de quem ela gasta. */
+  const tenantAgora = () => tenantDoLive(cfg.organizacao, cfg.modo, clock.now());
   const sessoes = new Sessoes(db, clock);
   /** As chamadas supervisionadas por ESTE processo. O banco é quem decide se pode haver outra. */
   const vivas = new Map<string, { sup: Supervisao; userId: string; inicio: number; fechada: Promise<void> }>();
 
   const termos = Object.freeze({
     camera: "desligada até a pessoa ligar",
-    custo_maximo_micros: TETO_PILOTO_MICROS,
+    custo_maximo_micros: tetoMicros,
+    custo_por_chamada_micros: custoEstimado(PRAZO_MS),
     destino: "OpenAI",
     duracao_maxima_s: PRAZO_MS / 1000,
     ferramentas: "nenhuma",
     modelo: MODELO_LIVE,
+    orcamento: cfg.modo,
     organizacao: cfg.organizacao,
   });
   const payload = { systemId: SISTEMA_LIVE, tool: FERRAMENTA_LIVE, args: termos as Record<string, unknown> };
@@ -100,16 +133,26 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
   const trilha = (m: EthicsEngine, userId: string, event: string, outcome: "info" | "failed" | "revoked", reasons: string[], actor = `agent:${AGENTE}`, grantId?: string) =>
     m.audit.record({ userId, actor, event, outcome, systemId: SISTEMA_LIVE, tool: FERRAMENTA_LIVE, reasons, constitutionVersion: CONSTITUTION_VERSION, ...(grantId ? { grantId } : {}) });
 
+  /** No mensal, o orçamento do mês abre sozinho, uma vez, com o teto fixo. O do piloto só o operador abre. */
+  async function orcamentoDeAgora(l: PgLive) {
+    const tenant = tenantAgora();
+    if (cfg.modo === "mensal") await l.garantirOrcamento(tenant, tetoMicros);
+    return l.lerOrcamento(tenant);
+  }
+
   /** Por que não dá para começar agora; null se dá. */
   async function impedimento(l: PgLive, m: EthicsEngine, userId: string): Promise<RespostaLive | null> {
     if (await m.stop.blocking(userId)) return nao(409, "parado", "O agente está parado. Libere o agente antes de iniciar uma chamada.");
     const aberta = await l.emAberto();
-    if (aberta?.estado === "incerta") return nao(409, "conciliar", "A última chamada terminou sem o consumo confirmado. Nenhuma outra começa até o valor ser conferido na fatura.");
+    if (aberta?.estado === "incerta") return nao(409, "conciliar", insistindo && aberta.providerSessionId
+        ? "A última chamada terminou sem o consumo confirmado. O servidor continua mandando encerrar; outra só começa quando a OpenAI confirmar."
+        : "A última chamada terminou sem o consumo confirmado. Nenhuma outra começa até o valor ser conferido na fatura.");
     if (aberta) return nao(409, "em_andamento", "Já existe uma chamada em andamento.");
-    const o = await l.lerOrcamento(tenant);
-    if (!o) return nao(409, "orcamento", "O orçamento do piloto ainda não foi aberto neste servidor.");
-    if (o.limiteMicros > TETO_PILOTO_MICROS) return nao(409, "orcamento", "O orçamento gravado passa do teto do piloto. Nenhuma chamada começa assim.");
-    if (o.disponivelMicros < LIVRE_MINIMO_MICROS) return nao(409, "orcamento", "O que resta do orçamento do piloto não cobre outra chamada com segurança.");
+    const o = await orcamentoDeAgora(l);
+    if (!o) return nao(409, "orcamento", "O orçamento do Live ainda não foi aberto neste servidor.");
+    if (o.limiteMicros > tetoMicros) return nao(409, "orcamento", "O orçamento gravado passa do teto do Live. Nenhuma chamada começa assim.");
+    if (o.disponivelMicros < livreMinimoMicros)
+      return nao(409, "orcamento", cfg.modo === "mensal" ? "O que resta do orçamento deste mês não cobre outra chamada com segurança. Ele renova no dia 1º." : "O que resta do orçamento do piloto não cobre outra chamada com segurança.");
     return null;
   }
 
@@ -128,7 +171,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
   async function estado(s: Sessao): Promise<RespostaLive> {
     return naConta(s.userId, async (l, m) => {
       const imp = await impedimento(l, m, s.userId);
-      const o = await l.lerOrcamento(tenant);
+      const o = await orcamentoDeAgora(l);
       return ok({ termos, hash: hashDosTermos, reautenticado: s.strongAuth, impedimento: imp ? (imp.dados as { mensagem: string }).mensagem : null, orcamento: o, chamadas: (await l.listar()).slice(0, 5).map(resumo) });
     });
   }
@@ -142,7 +185,9 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
       const imp = await impedimento(l, m, s.userId);
       if (imp) return imp;
       const agora = clock.now();
-      const expiresAt = new Date(agora.getTime() + VALIDADE_MS);
+      const venceEm = new Date(agora.getTime() + VALIDADE_MS);
+      // A autorização dura a espera E a chamada: iniciar no último minuto não corta a conversa no meio.
+      const expiresAt = new Date(venceEm.getTime() + PRAZO_MS);
       await retirar(m, s.userId, agora);
       await m.consent.give(s.userId, FINALIDADE_LIVE, "voz", { expiresAt });
       await m.grants.grant(
@@ -152,7 +197,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
           systemId: SISTEMA_LIVE,
           capability: FERRAMENTA_LIVE,
           purpose: `uma ${FINALIDADE_LIVE}, por voz, com a câmera só se eu ligar`,
-          limits: { maxRisk: "CRITICAL", autonomousUpTo: null, maxAmount: TETO_PILOTO_MICROS, amountField: "custo_maximo_micros" },
+          limits: { maxRisk: "CRITICAL", autonomousUpTo: null, maxAmount: tetoMicros, amountField: "custo_maximo_micros" },
           expiresAt,
         },
         s.userId,
@@ -160,7 +205,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
       const a = await m.authorize({ userId: s.userId, agentId: AGENTE, systemId: SISTEMA_LIVE, tool: FERRAMENTA_LIVE, risk: "CRITICAL", args: payload.args, dataCategories: ["voz"], purpose: FINALIDADE_LIVE });
       if (a.outcome !== "approval_required") return nao(403, "negado", "O Ethics Engine não autorizou a chamada.");
       const p = await m.approve(a.proposal.id, { id: s.userId, kind: "user", strongAuth: s.strongAuth }, hashDosTermos);
-      return ok({ liberacao: p.id, hash: p.payloadHash, venceEm: expiresAt.toISOString() });
+      return ok({ liberacao: p.id, hash: p.payloadHash, venceEm: venceEm.toISOString() });
     });
   }
 
@@ -184,13 +229,14 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
       const p = await m.approvals.get(liberacao);
       const g = p?.grantId ? await m.grants.get(p.grantId) : undefined;
       // O grant tem de ser o DESTA liberação e estar de pé: uma liberação antiga não pega carona numa nova.
-      if (!p || !g || p.payload.tool !== FERRAMENTA_LIVE || g.revokedAt || g.expiresAt <= clock.now()) return nao(403, "liberacao", "Essa liberação não vale mais. Libere outra chamada.");
+      if (!p || !g || p.payload.tool !== FERRAMENTA_LIVE || g.revokedAt || g.expiresAt.getTime() - PRAZO_MS <= clock.now().getTime()) return nao(403, "liberacao", "Essa liberação não vale mais. Libere outra chamada.");
       try {
         await m.claimApproved(liberacao, hash, { risk: "CRITICAL", dataCategories: ["voz"], purpose: FINALIDADE_LIVE });
       } catch (e) {
         if (e instanceof ObedientError) return nao(403, "liberacao", "Essa liberação não vale mais. Libere outra chamada.");
         throw e;
       }
+      const tenant = tenantAgora();
       const o = (await l.lerOrcamento(tenant))!;
       // Reserva TUDO o que resta: enquanto o custo desta não for conhecido, nada mais pode gastar.
       await l.despachar({ id, tenant, grantId: g.id, proposalId: p.id, modelo: MODELO_LIVE, reservaMicros: o.disponivelMicros, em: clock.now() });
@@ -276,6 +322,52 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
       }
     }
     log({ evento: "live.fim", motivo: f.motivo, confirmada: !!f.uso, estimado_micros: estimadoMicros, ...(f.uso ? { confirmado_micros: custoDoUso(f.uso) } : {}) });
+    if (!f.uso) void insistir();
+  }
+
+  let insistindo = false;
+  let parado = false;
+  let acordar = () => {};
+  /**
+   * Chamada incerta com o id do provedor: a sessão pode estar aberta e cobrando. Manda encerrar de novo, a
+   * cada meio minuto, até o provedor confirmar o uso ou o prazo máximo dele passar. Não abre sessão e não
+   * cobra. Se o prazo passar sem confirmação, só a fatura resolve (`live conciliar`).
+   */
+  async function insistir(): Promise<void> {
+    if (insistindo || parado) return;
+    insistindo = true;
+    let tentativas = 0;
+    try {
+      for (;;) {
+        await new Promise<void>((r) => {
+          const relogio = setTimeout(r, tempos.insistirMs);
+          acordar = () => (clearTimeout(relogio), r());
+        });
+        if (parado) return;
+        try {
+          const c = await naConta(cfg.usuario, (l) => l.emAberto());
+          if (c?.estado !== "incerta" || !c.providerSessionId) return;
+          const limite = c.providerExpiraEm ?? new Date(c.despachadaEm.getTime() + SESSAO_MAXIMA_MS);
+          // Uma volta depois do prazo, e chega.
+          if (clock.now().getTime() > limite.getTime() + tempos.insistirMs) return log({ evento: "live.insistencia_esgotada", tentativas });
+          tentativas++;
+          const sup = supervisionar({ provedor: cfg.provedor, id: c.providerSessionId, restaMs: tempos.prazoMs, tempos, autorizada: async () => false });
+          sup.encerrar("insistencia");
+          const { uso } = await sup.fim;
+          if (!uso) continue;
+          await naConta(cfg.usuario, async (l, m) => {
+            await l.confirmarDepois(c.id, { em: clock.now(), confirmadoMicros: custoDoUso(uso), uso: { ...uso } });
+            await trilha(m, cfg.usuario, "live.ended", "info", [`US$ ${(custoDoUso(uso) / 1e6).toFixed(3)} pelo uso confirmado depois`]);
+          });
+          return log({ evento: "live.confirmada_depois", tentativas, confirmado_micros: custoDoUso(uso) });
+        } catch (e) {
+          // Banco fora do ar, ou o operador conciliou nesse meio-tempo: a próxima volta confere de novo.
+          log({ evento: "live.insistencia_falhou", erro: e instanceof Error ? e.name : "erro" });
+        }
+      }
+    } finally {
+      insistindo = false;
+    }
   }
 
   const minha = (s: Sessao, corpo: Record<string, unknown>) => {
@@ -301,7 +393,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
     const id = corpo.chamada as string;
     await naConta(s.userId, async (l, m) => {
       if (ligar) {
-        await m.consent.give(s.userId, FINALIDADE_LIVE, "camera", { expiresAt: new Date(clock.now().getTime() + VALIDADE_MS) });
+        await m.consent.give(s.userId, FINALIDADE_LIVE, "camera", { expiresAt: new Date(clock.now().getTime() + PRAZO_MS) });
         await l.marcarCamera(id);
       } else await m.consent.revoke(s.userId, FINALIDADE_LIVE, "camera");
       await trilha(m, s.userId, "live.camera", ligar ? "info" : "revoked", [ligar ? "câmera ligada" : "câmera desligada"], `user:${s.userId}`);
@@ -339,7 +431,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
     /** Sinal, câmera e encerramento nunca esperam limite de taxa: o resto conta como ação. */
     semLimite: new Set(["sinal", "encerrar", "camera"]),
     async atender(metodo: string, rota: string, s: Sessao, token: string, corpo: unknown): Promise<RespostaLive> {
-      // Quem não é do piloto recebe a mesma resposta de rota que não existe.
+      // Quem não é a pessoa do Live recebe a mesma resposta de rota que não existe.
       if (s.userId !== cfg.usuario) return nao(404, "rota", "não existe");
       const c = objeto(corpo);
       if (metodo === "GET") return rota === "estado" ? estado(s) : nao(404, "rota", "não existe");
@@ -366,6 +458,7 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
      */
     async recuperar(): Promise<number> {
       const aberta = await naConta(cfg.usuario, (l) => l.emAberto());
+      if (aberta?.estado === "incerta") void insistir();
       if (!aberta || aberta.estado === "incerta") return 0;
       // O relógio do outro processo não existe mais: a estimativa sai da hora gravada, até o prazo.
       const passou = Math.min(Math.max(0, clock.now().getTime() - aberta.despachadaEm.getTime()), tempos.prazoMs);
@@ -381,6 +474,8 @@ export function criarLive(db: Database, cfg: ConfigLive, opcoesMotor: OpcoesMoto
     },
     /** Antes de o processo sair: encerra o que estiver aberto e espera a confirmação. */
     async encerrarTudo(motivo = "servidor_parou"): Promise<void> {
+      parado = true;
+      acordar();
       for (const v of vivas.values()) v.sup.encerrar(motivo);
       await Promise.allSettled([...vivas.values()].map((v) => v.fechada));
     },

@@ -12,7 +12,7 @@
 //   node --import tsx packages/server/src/cli.ts mcp conceder|retirar <servidor> <usuario>
 //   node --import tsx packages/server/src/cli.ts parada ver | ligar <motivo> | liberar   (parada geral: nenhum agente chama ferramenta)
 //   node --import tsx packages/server/src/cli.ts deploys conceder|retirar <usuario>   (M7: ver deploys na Vercel, só leitura)
-//   node --import tsx packages/server/src/cli.ts live orcamento|ver   (piloto do Live: abre o teto de US$ 1, uma vez; mostra as chamadas)
+//   node --import tsx packages/server/src/cli.ts live orcamento|ver   (Live: abre o teto de US$ 1 do piloto, uma vez; mostra as chamadas)
 //   node --import tsx packages/server/src/cli.ts live conciliar <chamada> <valor em US$ da fatura>
 //
 // Variáveis:
@@ -48,11 +48,12 @@
 //   OBEDIENT_DEPLOYS_PROJETOS    [{"id":"recupera_os","nome":"Recupera OS","projeto":"prj_…",           } nenhuma
 //                                  "saude":"https://…/api/health"}]
 //   OBEDIENT_DEPLOYS_USUARIOS    quem pode receber a autoridade, ids separados por vírgula
-//   OBEDIENT_LIVE                "ligado" para o piloto de voz e visão ao vivo (live.ts). Só sobe com
-//                                OBEDIENT_AMBIENTE=homologacao, e exige as três abaixo
+//   OBEDIENT_LIVE                "ligado" para a conversa por voz e câmera (live.ts). Sem ela, desligado. Exige as
+//                                três abaixo. Na produção do Railway vale US$ 5 por mês; com
+//                                OBEDIENT_AMBIENTE=homologacao, US$ 1 no total. Em outro lugar não liga
 //   OBEDIENT_LIVE_USUARIO        a única pessoa que pode iniciar chamada
 //   OBEDIENT_LIVE_ORGANIZACAO    a organização dela (separa o orçamento)
-//   OBEDIENT_LIVE_OPENAI_KEY     chave do projeto da OpenAI só do piloto (segredo do ambiente; nunca no repositório)
+//   OBEDIENT_LIVE_OPENAI_KEY     chave do projeto da OpenAI só do Live (uma por ambiente; segredo do ambiente; nunca no repositório)
 //   OBEDIENT_VERSAO              versão mostrada no /health (hex de 7 a 40; padrão: RAILWAY_GIT_COMMIT_SHA)
 //   OBEDIENT_OPERADOR            nome de quem roda os comandos de conceder (padrão "cli"); a trilha grava
 //                                o grant como concedido por "operador:<nome>", nunca como se fosse a pessoa
@@ -78,7 +79,7 @@ import { Passkeys } from "./passkeys.ts";
 import { Cofre, Conexoes, lerChaves } from "@obedient/integrations";
 import { PgLive, comoUsuario, motorNaTransacao } from "@obedient/store-postgres";
 import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, concederGrowthOs, concederMarketingGrowthOs, retirarCodigoGrowthOs, retirarComprasGrowthOs, configGrowthOsDoAmbiente, retirarGrowthOs, retirarMarketingGrowthOs } from "./growth-os.ts";
-import { TETO_PILOTO_MICROS, configLiveDoAmbiente, criarLive, tenantDoLive } from "./live.ts";
+import { TETO_PILOTO_MICROS, configLiveDoAmbiente, criarLive, modoDoAmbiente, tenantDoLive } from "./live.ts";
 import { concederDeploys, configDeploysDoAmbiente, retirarDeploys } from "./deploys.ts";
 import { type ServidorMcp, concederMcp, conexaoMcp, retirarMcp, servidoresMcpDoAmbiente, tokenDoAmbiente } from "./mcp-servidores.ts";
 import { ConexoesMcp, comOAuth } from "./mcp-oauth.ts";
@@ -240,10 +241,12 @@ async function main(argv: string[]) {
     const usuario = env("OBEDIENT_LIVE_USUARIO");
     const organizacao = env("OBEDIENT_LIVE_ORGANIZACAO");
     if (!usuario || !organizacao) throw new Error("defina OBEDIENT_LIVE_USUARIO e OBEDIENT_LIVE_ORGANIZACAO");
-    const tenant = tenantDoLive(organizacao);
+    const modo = modoDoAmbiente();
+    const tenant = tenantDoLive(organizacao, modo, systemClock.now());
     const usd = (m: number | null) => (m === null ? "não informado" : `US$ ${(m / 1e6).toFixed(4)}`);
     if (acao !== "orcamento" && acao !== "ver" && acao !== "conciliar") throw new Error("uso: live orcamento | live ver | live conciliar <chamada> <valor em US$ da fatura>");
     if (acao === "conciliar" && (!chamada || !/^\d{1,3}(\.\d{1,6})?$/.test(valor ?? ""))) throw new Error("uso: live conciliar <chamada> <valor em US$ da fatura, ex.: 0.105>");
+    if (acao === "orcamento" && modo === "mensal") throw new Error("na produção o orçamento do mês abre sozinho; o comando é só do piloto");
     const { db, fechar } = banco("OBEDIENT_DATABASE_URL");
     await comoUsuario(db, usuario, async (tx) => {
       const l = new PgLive(tx, usuario);
@@ -255,7 +258,7 @@ async function main(argv: string[]) {
         console.log(`${c.id}: conciliada. Estimado ${usd(c.estimadoMicros)}, confirmado pelo provedor ${usd(c.confirmadoMicros)}, faturado ${usd(c.faturadoMicros)}`);
       }
       const o = await l.lerOrcamento(tenant);
-      console.log(o ? `teto ${usd(o.limiteMicros)}, gasto ${usd(o.gastoMicros)}, livre ${usd(o.disponivelMicros)}` : "orçamento do piloto ainda não aberto");
+      console.log(o ? `teto ${usd(o.limiteMicros)}, gasto ${usd(o.gastoMicros)}, livre ${usd(o.disponivelMicros)}` : "orçamento ainda não aberto");
       if (acao === "ver") for (const c of await l.listar()) console.log(`${c.id} ${c.estado} (${c.motivo ?? "em andamento"}) ${c.despachadaEm.toISOString()} estimado ${usd(c.estimadoMicros)} confirmado ${usd(c.confirmadoMicros)} faturado ${usd(c.faturadoMicros)} uso ${JSON.stringify(c.uso)} medidas ${JSON.stringify(c.medidas)}`);
     });
     return fechar();
@@ -289,9 +292,15 @@ async function main(argv: string[]) {
     // Os mesmos sistemas que o executor oferece, para o app avisar o vencimento e renovar (acessos.ts).
     const acessos = { mcp: servidoresMcp, growthOs: configGrowthOsDoAmbiente()?.usuarios ?? null, deploys: configDeploysDoAmbiente()?.usuarios ?? null };
     // Piloto do Live: encerra antes de tudo o que um processo anterior tenha deixado aberto.
-    const cfgLive = configLiveDoAmbiente();
+    // Configuração incompleta não derruba o resto do app: o Live fica desligado e o motivo vai para o log.
+    let cfgLive: ReturnType<typeof configLiveDoAmbiente> = null;
+    try {
+      cfgLive = configLiveDoAmbiente();
+    } catch (e) {
+      console.error(`Live desligado: ${e instanceof Error ? e.message : String(e)}`);
+    }
     const live = cfgLive ? criarLive(db, cfgLive, { exigirIdentificacao: true, clock: systemClock }, systemClock) : undefined;
-    console.log(live ? "Live ligado (piloto de homologação)" : "Live desligado (sem OBEDIENT_LIVE=ligado)");
+    console.log(live ? `Live ligado (${cfgLive?.modo === "mensal" ? "produção: US$ 5 por mês" : "piloto de homologação: US$ 1 no total"})` : "Live desligado");
     if (live) {
       if (await live.recuperar()) console.log("Live: uma chamada aberta por outro processo foi encerrada");
       const sair = () => void live.encerrarTudo().finally(() => process.exit(0));

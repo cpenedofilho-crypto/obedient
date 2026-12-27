@@ -13,13 +13,13 @@ import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-
 import { AGENTE } from "@obedient/integrations";
 import { COOKIE, criarApi, type Pedido } from "./api.ts";
 import { servidorHttp } from "./http.ts";
-import { FERRAMENTA_LIVE, SISTEMA_LIVE, TETO_PILOTO_MICROS, configLiveDoAmbiente, criarLive, problemaDaOferta, tenantDoLive } from "./live.ts";
-import { MODELO_LIVE, type Tempos, custoDoUso, custoEstimado, lerUso, pedidoDeSessao, provedorOpenAI } from "./live-controle.ts";
+import { FERRAMENTA_LIVE, LIMITES, type ModoLive, SISTEMA_LIVE, TETO_MENSAL_MICROS, TETO_PILOTO_MICROS, configLiveDoAmbiente, criarLive, problemaDaOferta, tenantDoLive } from "./live.ts";
+import { MODELO_LIVE, PRAZO_MS, PRECO_PAUSADO, type Tempos, custoDoUso, custoEstimado, lerUso, pedidoDeSessao, provedorOpenAI } from "./live-controle.ts";
 import { CHAVE_FALSA, OpenAIFalsa, SDP_RESPOSTA } from "./openai-falsa.ts";
 
 const ORIGIN = "https://obedient.exemplo.test";
 const OFERTA = ["v=0", "s=-", "m=audio 9 UDP/TLS/RTP/SAVPF 111", "a=rtpmap:111 opus/48000/2", "a=sendrecv", "m=video 9 UDP/TLS/RTP/SAVPF 102", "a=rtpmap:102 H264/90000", "a=sendonly", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", ""].join("\r\n");
-const RAPIDO: Partial<Tempos> = { anexarMs: 400, fecharMs: 250, desligarMs: 150, vigiaMs: 40, semSinalMs: 5_000 };
+const RAPIDO: Partial<Tempos> = { anexarMs: 400, fecharMs: 250, desligarMs: 150, vigiaMs: 40, semSinalMs: 5_000, insistirMs: 60_000 };
 
 let banco: BancoDeTeste;
 let falsa: OpenAIFalsa;
@@ -49,18 +49,20 @@ interface Opcoes {
   usuario?: string;
   db?: Database;
   chave?: string;
+  modo?: ModoLive;
 }
 type Corpo = Record<string, any>;
 async function montar(o: Opcoes = {}) {
   if (!o.usuario) await subirFalsa();
   const usuario = o.usuario ?? `juca-${++n}`;
   const organizacao = o.organizacao ?? "casa-de-ia";
+  const modo = o.modo ?? "piloto";
   const eventos: Record<string, unknown>[] = [];
   const db = o.db ?? banco.db;
-  const live = criarLive(db, { usuario, organizacao, provedor: provedorOpenAI(o.chave ?? CHAVE_FALSA, falsa.base), tempos: { ...RAPIDO, ...o.tempos } }, { clock }, clock, (e) => eventos.push(e));
+  const live = criarLive(db, { modo, usuario, organizacao, provedor: provedorOpenAI(o.chave ?? CHAVE_FALSA, falsa.base), tempos: { ...RAPIDO, ...o.tempos } }, { clock }, clock, (e) => eventos.push(e));
   abertos.push(live);
   const api = criarApi(db, { rpName: "OBEDIENT", rpId: "obedient.exemplo.test", origin: ORIGIN, live }, clock);
-  if (o.orcamento !== null) await comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).abrirOrcamento(tenantDoLive(organizacao), o.orcamento ?? TETO_PILOTO_MICROS));
+  if (o.orcamento !== null && (modo === "piloto" || o.orcamento !== undefined)) await comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).abrirOrcamento(tenantDoLive(organizacao, modo, clock.now()), o.orcamento ?? TETO_PILOTO_MICROS));
   const entrar = async (u = usuario, forte = true) => (await new Sessoes(banco.db, clock).emitir(u, { strongAuth: forte })).token;
   const pedir = async (metodo: string, rota: string, token: string | null, corpo?: unknown, extra: Record<string, string> = {}) => {
     const p: Pedido = {
@@ -81,7 +83,7 @@ async function montar(o: Opcoes = {}) {
     return pedir("POST", "iniciar", t, { liberacao: l.j.liberacao, hash: l.j.hash, sdp: OFERTA });
   };
   const chamadas = () => comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).listar());
-  const orcamento = () => comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).lerOrcamento(tenantDoLive(organizacao)));
+  const orcamento = () => comoUsuario(banco.db, usuario, (tx) => new PgLive(tx, usuario).lerOrcamento(tenantDoLive(organizacao, modo, clock.now())));
   const motor = <T>(fn: (m: ReturnType<typeof motorNaTransacao>) => Promise<T>) => comoUsuario(banco.db, usuario, (tx) => fn(motorNaTransacao(tx, { clock })));
   return { usuario, organizacao, live, api, eventos, token, entrar, pedir, estado, liberar, iniciar, chamadas, orcamento, motor };
 }
@@ -107,7 +109,7 @@ describe("Live: uma chamada inteira (OpenAI simulada)", () => {
     assert.deepEqual(await t.orcamento(), { limiteMicros: 1_000_000, gastoMicros: 0, disponivelMicros: 0 });
     const s = await t.pedir("POST", "sinal", t.token, { chamada: r.j.chamada });
     assert.equal(s.j.ativa, true);
-    assert.ok(s.j.restaMs <= 90_000 && s.j.estimadoMicros >= custoEstimado(0));
+    assert.ok(s.j.restaMs <= 180_000 && s.j.restaMs > 170_000 && s.j.estimadoMicros >= custoEstimado(0));
     assert.equal((await t.pedir("POST", "camera", t.token, { chamada: r.j.chamada, ligar: true })).status, 200);
     assert.equal((await t.pedir("POST", "camera", t.token, { chamada: r.j.chamada, ligar: false })).status, 200);
     const fim = await t.pedir("POST", "encerrar", t.token, { chamada: r.j.chamada });
@@ -122,7 +124,7 @@ describe("Live: uma chamada inteira (OpenAI simulada)", () => {
     // Autorização e consentimentos acabam com a chamada; a trilha confere.
     await t.motor(async (m) => {
       assert.ok((await m.grants.list(t.usuario)).every((g) => g.revokedAt));
-      assert.equal((await m.consent.check(t.usuario, "conversa ao vivo do piloto", ["voz"])).ok, false);
+      assert.equal((await m.consent.check(t.usuario, "conversa ao vivo", ["voz"])).ok, false);
       assert.equal(await m.audit.verify(t.usuario), true);
     });
     const [c] = await t.chamadas();
@@ -194,7 +196,7 @@ describe("Live: quem pode", () => {
     });
     assert.equal((await tentar(b)).j.erro, "liberacao");
     const c = (await t.liberar()).j;
-    await t.motor((m) => m.consent.revokePurpose(t.usuario, "conversa ao vivo do piloto"));
+    await t.motor((m) => m.consent.revokePurpose(t.usuario, "conversa ao vivo"));
     assert.equal((await tentar(c)).j.erro, "liberacao", "sem consentimento de voz");
     const d = (await t.liberar()).j;
     clock.advance(10 * 60_000);
@@ -235,10 +237,10 @@ describe("Live: quem pode", () => {
     assert.equal((await b.orcamento())!.disponivelMicros, TETO_PILOTO_MICROS);
     assert.equal(falsa.abertas.size, 1, "a chamada da primeira continua");
     // A mesma pessoa não soma tetos abrindo outro orçamento com outra organização.
-    await assert.rejects(comoUsuario(banco.db, a.usuario, (tx) => new PgLive(tx, a.usuario).abrirOrcamento(tenantDoLive("segunda"), 1)), /live_um_orcamento_por_pessoa/);
+    await assert.rejects(comoUsuario(banco.db, a.usuario, (tx) => new PgLive(tx, a.usuario).abrirOrcamento(tenantDoLive("segunda"), 1)), /live_um_piloto_por_pessoa/);
     const orgErrada = await montar({ usuario: a.usuario, organizacao: "segunda", orcamento: null });
     await a.pedir("POST", "encerrar", a.token, { chamada: r.j.chamada });
-    assert.match((await orgErrada.estado()).impedimento, /orçamento do piloto ainda não foi aberto/);
+    assert.match((await orgErrada.estado()).impedimento, /orçamento do Live ainda não foi aberto/);
   });
 });
 
@@ -364,7 +366,17 @@ describe("Live: o servidor encerra sozinho", () => {
     await new Sessoes(banco.db, clock).encerrar(t.token);
     await ate(async () => (await t.chamadas())[0]!.motivo === "autorizacao_retirada");
   });
-  it("liberação que vence no meio", () => encerraSozinha({}, () => clock.advance(10 * 60_000), "autorizacao_retirada").then(() => {}));
+  it("liberação que vence no meio", () => encerraSozinha({}, () => clock.advance(13 * 60_000), "autorizacao_retirada").then(() => {}));
+  it("liberada no começo, iniciada no último minuto: a conversa não é cortada pela validade", async () => {
+    const t = await montar();
+    const l = (await t.liberar()).j;
+    clock.advance(10 * 60_000 - 1_000);
+    const r = await t.pedir("POST", "iniciar", t.token, { liberacao: l.liberacao, hash: l.hash, sdp: OFERTA });
+    assert.equal(r.status, 200, r.bruto);
+    clock.advance(170_000);
+    await espera(150);
+    assert.equal((await t.pedir("POST", "sinal", t.token, { chamada: r.j.chamada })).j.ativa, true);
+  });
   it("canal de controle cai: reconecta só para encerrar, e o uso é confirmado", async () => {
     await encerraSozinha({}, () => falsa.derrubarCanais(), "controle_perdido");
     assert.equal(falsa.anexos, 2);
@@ -432,7 +444,7 @@ describe("Live: reinício do servidor", () => {
     const t = await orfa(false);
     assert.equal(await t.live.recuperar(), 1);
     assert.equal((await t.chamadas())[0]!.estado, "incerta");
-    assert.equal(await t.live.recuperar(), 0, "incerta espera a pessoa, não o servidor");
+    assert.equal(await t.live.recuperar(), 0, "sem o id não há o que encerrar: espera a fatura");
   });
   it("desligar o servidor encerra a chamada antes de sair", async () => {
     const t = await montar();
@@ -442,11 +454,114 @@ describe("Live: reinício do servidor", () => {
   });
 });
 
+describe("Live: orçamento do mês (produção)", () => {
+  it("abre sozinho com US$ 5, gasta, e renova na virada do mês pelo fuso de Brasília", async () => {
+    const t = await montar({ modo: "mensal" });
+    const e = await t.estado();
+    assert.deepEqual([e.impedimento, e.orcamento.disponivelMicros, e.termos.orcamento, e.termos.custo_maximo_micros, e.termos.custo_por_chamada_micros], [null, TETO_MENSAL_MICROS, "mensal", 5_000_000, 210_000]);
+    const r = await t.iniciar();
+    assert.equal(r.status, 200, r.bruto);
+    await t.pedir("POST", "encerrar", t.token, { chamada: r.j.chamada });
+    assert.equal((await t.orcamento())!.disponivelMicros, 4_982_500);
+    assert.equal((await t.estado()).orcamento.disponivelMicros, 4_982_500, "ler de novo não enche");
+    assert.equal(tenantDoLive("x", "mensal", new Date("2027-01-01T02:59:00Z")), "live:x:2026-12");
+    assert.equal(tenantDoLive("x", "mensal", new Date("2027-01-01T03:00:00Z")), "live:x:2027-01");
+  });
+
+  it("sem dinheiro para uma chamada inteira não começa; no mês seguinte, começa", async () => {
+    const t = await montar({ modo: "mensal" });
+    await t.estado();
+    await comoUsuario(banco.db, t.usuario, (tx) => tx.query("update obedient.economy_budgets set spent_micros = 4500001 where user_id = $1", [t.usuario]));
+    assert.match((await t.liberar()).j.mensagem, /renova no dia 1º/);
+    assert.equal(falsa.corpos.length, 0);
+    const antes = clock.now();
+    clock.advance(new Date("2027-01-05T12:00:00Z").getTime() - antes.getTime());
+    try {
+      const token = await t.entrar();
+      assert.equal((await t.estado(token)).orcamento.disponivelMicros, TETO_MENSAL_MICROS);
+      assert.equal((await t.liberar(token)).status, 200);
+    } finally {
+      clock.advance(antes.getTime() - clock.now().getTime());
+    }
+  });
+
+  it("um orçamento por mês e por pessoa: outra organização não soma, e o teto gravado maior bloqueia", async () => {
+    const t = await montar({ modo: "mensal" });
+    await Promise.all([t.estado(), t.estado(), t.estado()]);
+    const outra = await montar({ modo: "mensal", usuario: t.usuario, organizacao: "segunda" });
+    assert.match((await outra.estado()).impedimento, /ainda não foi aberto/);
+    const maior = await montar({ modo: "mensal", usuario: `rica-${n}`, orcamento: TETO_MENSAL_MICROS + 1 });
+    assert.match((await maior.estado()).impedimento, /passa do teto/);
+  });
+
+  it("o orçamento do piloto e o do mês não se misturam", async () => {
+    const p = await montar();
+    const m = await montar({ usuario: p.usuario, modo: "mensal" });
+    assert.equal((await m.estado()).orcamento.limiteMicros, TETO_MENSAL_MICROS);
+    assert.equal((await p.estado()).orcamento.limiteMicros, TETO_PILOTO_MICROS);
+  });
+});
+
+describe("Live: insistir no encerramento", () => {
+  it("o provedor não confirma: fica incerta, o servidor insiste, e quando ele confirma a reserva vira gasto", async () => {
+    const t = await montar({ tempos: { insistirMs: 60 } });
+    const r = await t.iniciar();
+    falsa.fecha = false;
+    const fim = await t.pedir("POST", "encerrar", t.token, { chamada: r.j.chamada });
+    assert.equal(fim.j.chamada.estado, "incerta");
+    assert.equal((await t.orcamento())!.disponivelMicros, 0, "a reserva inteira fica presa");
+    assert.match((await t.liberar()).j.mensagem, /continua mandando encerrar/);
+    await ate(() => falsa.desligamentos >= 2);
+    assert.equal(falsa.abertas.size, 1);
+    falsa.fecha = true;
+    await ate(async () => (await t.chamadas())[0]!.estado === "encerrada");
+    const [c] = await t.chamadas();
+    assert.deepEqual([c!.motivo, c!.confirmadoMicros, c!.faturadoMicros, c!.providerSessionId], ["pela_pessoa", 17_500, null, null]);
+    assert.equal((await t.orcamento())!.disponivelMicros, 982_500);
+    assert.equal(falsa.corpos.length, 1, "insistir nunca cria sessão");
+    assert.equal((await t.estado()).impedimento, null);
+    await ate(() => t.eventos.some((e) => e.evento === "live.confirmada_depois"));
+    await t.motor(async (m) => assert.equal(await m.audit.verify(t.usuario), true));
+  });
+
+  it("outro processo retoma a insistência na subida", async () => {
+    const t = await montar();
+    const r = await t.iniciar();
+    falsa.fecha = false;
+    await t.pedir("POST", "encerrar", t.token, { chamada: r.j.chamada });
+    await t.live.encerrarTudo();
+    falsa.fecha = true;
+    const base = falsa.base;
+    const novo = criarLive(banco.db, { modo: "piloto", usuario: t.usuario, organizacao: t.organizacao, provedor: provedorOpenAI(CHAVE_FALSA, base), tempos: { ...RAPIDO, insistirMs: 40 } }, { clock }, clock, () => {});
+    abertos.push(novo);
+    assert.equal(await novo.recuperar(), 0);
+    await ate(async () => (await t.chamadas())[0]!.estado === "encerrada");
+  });
+
+  it("para quando o prazo máximo do provedor passa, e aí só a fatura resolve", async () => {
+    const t = await montar({ tempos: { insistirMs: 60 } });
+    const r = await t.iniciar();
+    falsa.controle = false;
+    falsa.derrubarCanais();
+    await ate(async () => (await t.chamadas())[0]!.estado === "incerta");
+    // O provedor de mentira diz a validade pelo relógio de verdade.
+    clock.advance(Math.max(0, Date.now() - clock.now().getTime()) + 3 * 60 * 60_000);
+    await ate(() => t.eventos.some((e) => e.evento === "live.insistencia_esgotada"));
+    const token = await t.entrar();
+    assert.match((await t.liberar(token)).j.mensagem, /fatura/);
+    await comoUsuario(banco.db, t.usuario, (tx) => new PgLive(tx, t.usuario).conciliar(r.j.chamada, 30_000, "operador:teste", clock.now()));
+    assert.equal((await t.estado(token)).impedimento, null);
+  });
+});
+
 describe("Live: contas, configuração e tela", () => {
   it("custo: sempre para cima, com o mínimo de 15 s e preço de vídeo", () => {
     assert.equal(custoEstimado(0), 17_500);
     assert.equal(custoEstimado(90_000), 105_000);
     assert.equal(custoDoUso({ seconds: 90 }), 105_000);
+    assert.equal(custoEstimado(PRAZO_MS), 210_000, "3 minutos: US$ 0,21");
+    // O que tem de estar livre cobre a chamada inteira, o fechamento e a queda para espera, e ainda espera.
+    for (const l of Object.values(LIMITES)) assert.ok(l.livreMinimoMicros > custoEstimado(PRAZO_MS + 10_000 + 60_000) + 10 * PRECO_PAUSADO - 10_000);
     assert.equal(custoDoUso({ seconds: 90, active_seconds: 60, paused_seconds: 30 }), 80_000);
     assert.equal(custoDoUso({ seconds: 1 }), 1_167);
     assert.deepEqual(lerUso({ seconds: 12 }), { seconds: 12 });
@@ -463,13 +578,19 @@ describe("Live: contas, configuração e tela", () => {
     assert.doesNotMatch(JSON.stringify(p), /"tools"|"responses"|"triggers"/);
   });
 
-  it("configuração: desligado por padrão, só em homologação, e completa ou nada", () => {
+  it("configuração: desligado por padrão, completa ou nada, e homologação é sempre o piloto de US$ 1", () => {
     const certo = { OBEDIENT_LIVE: "ligado", OBEDIENT_AMBIENTE: "homologacao", OBEDIENT_LIVE_USUARIO: "Juca", OBEDIENT_LIVE_ORGANIZACAO: "casa-de-ia", OBEDIENT_LIVE_OPENAI_KEY: "k" };
     assert.equal(configLiveDoAmbiente({}), null);
     assert.equal(configLiveDoAmbiente({ ...certo, OBEDIENT_LIVE: "1" }), null);
     assert.equal(configLiveDoAmbiente(certo)!.usuario, "Juca");
-    assert.throws(() => configLiveDoAmbiente({ ...certo, OBEDIENT_AMBIENTE: "producao" }), /homologação/);
-    assert.throws(() => configLiveDoAmbiente({ ...certo, RAILWAY_ENVIRONMENT_NAME: "production" }), /homologação/);
+    assert.equal(configLiveDoAmbiente({ ...certo, RAILWAY_ENVIRONMENT_NAME: "homologacao" })!.modo, "piloto");
+    const { OBEDIENT_AMBIENTE: _, ...producao } = { ...certo, RAILWAY_ENVIRONMENT_NAME: "production" };
+    assert.equal(configLiveDoAmbiente(producao)!.modo, "mensal");
+    assert.equal(configLiveDoAmbiente({ ...producao, OBEDIENT_LIVE: undefined }), null, "na produção, só liga se alguém ligar");
+    // Sinais trocados, ou um lugar que não é nem um nem outro: não liga.
+    assert.throws(() => configLiveDoAmbiente({ ...certo, RAILWAY_ENVIRONMENT_NAME: "production" }), /só liga/);
+    assert.throws(() => configLiveDoAmbiente({ ...certo, OBEDIENT_AMBIENTE: "producao" }), /só liga/);
+    assert.throws(() => configLiveDoAmbiente({ ...producao, RAILWAY_ENVIRONMENT_NAME: undefined }), /só liga/);
     for (const k of ["OBEDIENT_LIVE_USUARIO", "OBEDIENT_LIVE_ORGANIZACAO", "OBEDIENT_LIVE_OPENAI_KEY"]) assert.throws(() => configLiveDoAmbiente({ ...certo, [k]: " " }), /exige/);
     assert.throws(() => configLiveDoAmbiente({ ...certo, OBEDIENT_LIVE_ORGANIZACAO: "Casa de IA" }), /ORGANIZACAO/);
   });
@@ -494,6 +615,6 @@ describe("Live: contas, configuração e tela", () => {
     const t = await montar();
     const e = await t.estado();
     assert.equal(e.hash, payloadHash({ systemId: SISTEMA_LIVE, tool: FERRAMENTA_LIVE, args: e.termos }));
-    assert.deepEqual([e.termos.modelo, e.termos.duracao_maxima_s, e.termos.custo_maximo_micros, e.termos.ferramentas], ["gpt-live-1.2", 90, 1_000_000, "nenhuma"]);
+    assert.deepEqual([e.termos.modelo, e.termos.duracao_maxima_s, e.termos.custo_maximo_micros, e.termos.ferramentas], ["gpt-live-1.2", 180, 1_000_000, "nenhuma"]);
   });
 });
