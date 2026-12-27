@@ -20,6 +20,7 @@ const erros: string[] = [];
 
 /** Roda na página, antes de qualquer script dela. */
 function simularMidia() {
+  if (!navigator.mediaDevices) return; // about:blank
   const w = window as unknown as Record<string, any>;
   const v = (w.__v = { mic: 0, camera: 0, negarCamera: false, enviados: [] as (MediaStreamTrack | null)[], fechado: 0, trilhas: [] as MediaStreamTrack[], canal: null as any });
   navigator.mediaDevices.getUserMedia = async (c) => {
