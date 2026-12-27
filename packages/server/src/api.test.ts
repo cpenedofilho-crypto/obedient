@@ -637,6 +637,9 @@ describe("conexões com o Google pelo app (Fase 7)", () => {
     await acaoG(a, token, { tipo: "parar" });
     assert.ok((await conexoesDo(a, token)).every((x) => !x.conectada), "parar tira todas");
     assert.deepEqual(await autorizacoes(), [], "e as autorizações delas");
+    const acessos = corpo<{ acessos: { id: string; estado: string; desde: string | null; renovarId: string | null }[] }>(await a(get("/api/painel", token))).acessos;
+    const agenda = acessos.find((x) => x.id === "google_agenda")!;
+    assert.deepEqual([agenda.estado, !!agenda.desde, agenda.renovarId], ["desconectado", true, null], "o app diz que foi desconectado e quando; volta conectando de novo");
     await new Promise((ok) => setTimeout(ok, 50)); // a revogação roda depois do commit
     assert.equal(google.revogados.length - antes, 2);
   });
@@ -646,5 +649,92 @@ describe("conexões com o Google pelo app (Fase 7)", () => {
     const c = corpo<{ conexoes: { disponivel: boolean }[] }>(await api(get("/api/painel", token))).conexoes;
     assert.ok(c.every((x) => !x.disponivel));
     assert.equal((await api(post("/api/conexoes/iniciar", { integracao: "google_agenda" }, token))).status, 400);
+  });
+});
+
+describe("avisar o vencimento e renovar pelo app", () => {
+  const DIA = 24 * H;
+  type AcessoVisto = { id: string; estado: string; renovarId: string | null; finalidade: string | null };
+  const montar = async (o: { naLista?: boolean } = {}) => {
+    const u = usuario("ana");
+    const { aut, token } = await cadastrar(u);
+    const a = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN, acessos: { mcp: [{ id: "loja", nome: "Sistema da loja", usuarios: new Set(o.naLista === false ? [] : [u]) }] } }, clock);
+    const conceder = (x: { dias: number; risco?: "LOW" | "HIGH"; por?: string }) =>
+      motorDe(u, (m) =>
+        m.grants.grant(
+          { userId: u, agentId: "obedient", systemId: "loja", capability: "loja.*", purpose: "Ler os números da loja. Só leitura.", limits: { maxRisk: x.risco ?? "LOW", autonomousUpTo: "LOW", maxAmount: null, amountField: null }, expiresAt: new Date(clock.now().getTime() + x.dias * DIA) },
+          x.por ?? "operador:teste",
+        ),
+      );
+    const acesso = async () => corpo<{ acessos: AcessoVisto[] }>(await a(get("/api/painel", token))).acessos.find((x) => x.id === "loja");
+    const renovar = async (autorizacaoId: string, t = token) => corpo<{ resultado: { ok: boolean; codigo?: string; mensagem?: string } }>(await a(post("/api/acoes", { opId: opId(), tipo: "renovar", autorizacaoId }, t))).resultado;
+    const grants = () => motorDe(u, (m) => m.grants.list(u));
+    const ler = () => motorDe(u, (m) => m.authorize({ userId: u, agentId: "obedient", systemId: "loja", tool: "loja.ler_vendas", risk: "LOW", category: "READ", args: {} }));
+    return { u, a, aut, token, conceder, acesso, renovar, grants, ler };
+  };
+
+  it("longe do prazo, sem aviso; perto, avisa e renova a MESMA leitura por 30 dias, em nome da pessoa", async () => {
+    const c = await montar();
+    assert.equal((await c.acesso())!.estado, "nunca");
+    const longe = await c.conceder({ dias: 20 });
+    assert.deepEqual([(await c.acesso())!.estado, (await c.acesso())!.renovarId], ["vigente", null]);
+    assert.equal((await c.renovar(longe.id)).codigo, "GRANT_NOT_FOUND", "sem estar perto de vencer, não há o que renovar");
+    await motorDe(c.u, (m) => m.grants.revoke(longe.id, c.u));
+    clock.advance(1000);
+    const perto = await c.conceder({ dias: 3 });
+    const visto = (await c.acesso())!;
+    assert.deepEqual([visto.estado, visto.renovarId, visto.finalidade], ["vence_logo", perto.id, "Ler os números da loja. Só leitura."]);
+    assert.equal((await c.renovar(perto.id)).ok, true);
+    const vigentes = (await c.grants()).filter((g) => !g.revokedAt);
+    assert.equal(vigentes.length, 1, "a nova entra no lugar da antiga");
+    const nova = vigentes[0]!;
+    assert.deepEqual([nova.capability, nova.purpose, nova.limits, nova.systemId], [perto.capability, perto.purpose, perto.limits, perto.systemId]);
+    assert.equal(nova.grantedBy, c.u, "quem renovou foi a pessoa, não o operador");
+    assert.equal(nova.expiresAt.getTime() - clock.now().getTime(), 30 * DIA);
+    assert.equal((await c.acesso())!.estado, "vigente");
+    assert.equal((await c.ler()).outcome, "allowed");
+    assert.ok(corpo<{ atividade: { texto: string }[] }>(await c.a(get("/api/painel", c.token))).atividade.some((x) => /^Você renovou por 30 dias a leitura de/.test(x.texto)));
+    assert.ok((await motorDe(c.u, (m) => m.audit.forUser(c.u))).some((e) => e.event === "grant.renew" && e.actor === `user:${c.u}` && e.grantId === nova.id));
+    assert.equal((await c.renovar(perto.id)).codigo, "GRANT_NOT_FOUND", "a antiga não renova outra vez");
+  });
+
+  it("vencida renova; sem passkey recente, com o agente parado ou pela sessão de outra pessoa, não", async () => {
+    const c = await montar();
+    const g = await c.conceder({ dias: 0.01 }); // vence em ~14 min, dentro da sessão
+    clock.advance(20 * 60 * 1000);
+    assert.equal((await c.acesso())!.estado, "venceu");
+    assert.equal((await c.ler()).outcome, "denied", "vencida, o agente não lê");
+    const semPasskey = await c.renovar(g.id);
+    assert.deepEqual([semPasskey.codigo, /passkey/.test(semPasskey.mensagem!)], ["STRONG_AUTH_REQUIRED", true]);
+    const o = corpo<{ challenge: string }>(await c.a(post("/api/reautenticar/opcoes", {}, c.token)));
+    assert.equal((await c.a(post("/api/reautenticar", { resposta: c.aut.entrar(o) }, c.token))).status, 200);
+    await c.a(post("/api/acoes", { opId: opId(), tipo: "parar" }, c.token));
+    const parado = await c.renovar(g.id);
+    assert.deepEqual([parado.codigo, parado.mensagem], ["EMERGENCY_STOP", "O agente está parado. Libere o agente antes de renovar."]);
+    await c.a(post("/api/acoes", { opId: opId(), tipo: "liberar" }, c.token));
+    const { token: daBia } = await cadastrar(usuario("bia"));
+    assert.equal((await c.renovar(g.id, daBia)).codigo, "GRANT_NOT_FOUND");
+    assert.equal((await c.ler()).outcome, "denied");
+    assert.equal((await c.renovar(g.id)).ok, true);
+    assert.equal((await c.ler()).outcome, "allowed");
+  });
+
+  it("não renova o que age, o que foi retirado, nem quem saiu da lista do servidor", async () => {
+    const age = await montar();
+    const alto = await age.conceder({ dias: 2, risco: "HIGH" });
+    assert.deepEqual([(await age.acesso())!.estado, (await age.acesso())!.renovarId], ["vence_logo", null]);
+    assert.equal((await age.renovar(alto.id)).codigo, "GRANT_NOT_FOUND");
+
+    const tirada = await montar();
+    const g = await tirada.conceder({ dias: 2 });
+    await tirada.a(post("/api/acoes", { opId: opId(), tipo: "revogar", autorizacaoId: g.id }, tirada.token));
+    assert.equal((await tirada.acesso())!.estado, "retirado");
+    assert.equal((await tirada.renovar(g.id)).codigo, "GRANT_NOT_FOUND");
+    assert.equal((await tirada.ler()).outcome, "denied");
+
+    const fora = await montar({ naLista: false });
+    const h = await fora.conceder({ dias: 2 });
+    assert.equal(await fora.acesso(), undefined);
+    assert.equal((await fora.renovar(h.id)).codigo, "GRANT_NOT_FOUND");
   });
 });

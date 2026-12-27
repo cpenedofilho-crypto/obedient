@@ -274,6 +274,15 @@ describe("executor das missões", () => {
     const [fim] = await c.processar(u, r);
     assert.deepEqual([fim!.estado, fim!.tentativas, fim!.desfecho?.explicacao], ["completed", 2, "Sugeri Bartolomeu."]);
     assert.equal(m.id, fim!.id);
+    // Sem integração, ele sabe o que existe, como a pessoa conecta, e que ainda pode entregar uma parte.
+    const { system } = r.pedidos[0]!;
+    assert.match(system, /Nenhuma integração conectada: você não age em outros sistemas, mas pode escrever, planejar/);
+    assert.match(system, /- Google Agenda: nunca foi liberado; a pessoa conecta em Sistemas integrados, no app\./);
+    assert.match(system, /Falta de acesso a uma parte não encerra o resto/);
+    assert.match(system, /Não invente tela, botão nem ajuste do app/);
+    assert.match(system, /Nunca preencha com suposição/);
+    // As travas continuam nas instruções.
+    assert.match(system, /Não tente contornar uma recusa/);
     // Sem integração, o agente só tem a ferramenta de concluir.
     assert.deepEqual(r.pedidos[0]!.tools.map((t) => t.name), [CONCLUIR, ANALISAR_JOGO]);
   });

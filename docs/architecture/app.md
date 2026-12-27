@@ -29,7 +29,7 @@ aperta parar. O servidor (`@obedient/server`) é o caminho entre o app e o Ethic
 | `POST /api/convite/opcoes`, `/api/convite/concluir` | não | cadastrar a primeira passkey |
 | `POST /api/entrar/opcoes`, `/api/entrar` | não | entrar |
 | `GET /api/painel` | sim | parada, pedidos, autorizações vigentes, últimas 30 linhas da trilha |
-| `POST /api/acoes` | sim | `aprovar`, `recusar`, `parar`, `liberar`, `revogar` |
+| `POST /api/acoes` | sim | `aprovar`, `recusar`, `parar`, `liberar`, `revogar`, `renovar` |
 | `POST /api/reautenticar/opcoes`, `/api/reautenticar` | sim | reautenticar com a passkey |
 | `POST /api/sair` | sim | encerrar a sessão |
 

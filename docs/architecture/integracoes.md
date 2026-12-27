@@ -209,6 +209,13 @@ O Growth OS é o servidor A2A da casa. O OBEDIENT fala com ele como cliente, pel
 - **Espera:** com essas ferramentas, a missão ganha `aguardar_sistema`. O agente diz em quantos minutos voltar (de 5 a 360) e por quê; a missão dorme sem gastar tentativa e continua a conversa na volta. Até 30 esperas; depois, para e pede a pessoa. O teto de custo e o prazo final continuam valendo.
 - **"Feito" só com o PR e a CI verde,** lidos na situação da tarefa na mesma tentativa (evidência `pull_request`, com o endereço do PR). É dado do Growth OS, conferido lá pelo harness, não o que o agente disse. Com a CI vermelha, ou sem o PR visto, o "feito" volta ao agente com o motivo.
 
+**Ler o marketing do Growth OS (19/12/2026, gateway de marketing e vendas)** é um quarto sistema, `growth_os_marketing`, com grant próprio e só leitura. Grant à parte para a pessoa ler, no app, o que ele cobre: o grant de leitura antigo (`growth_os`) não cresce sozinho.
+- O ato: `cli.ts growth-os conceder-marketing <usuario>` (e `retirar-marketing`). Só para quem está em `OBEDIENT_GROWTH_OS_USUARIOS`.
+- O grant é `growth_os_marketing.*`, 30 dias, risco e autonomia até LOW.
+- `growth_os_marketing.resumo_marketing`, `growth_os_marketing.propostas_meta` e `growth_os_marketing.calendario_instagram` (LOW, `READ`) chamam as skills `marketing_resumo`, `meta_propostas` e `instagram_calendario` do Growth OS. Lá são projeções em lista fechada: só números, ids, datas e estados, sem legenda, texto de anúncio, link ou conta. Os argumentos do modelo não chegam ao Growth OS.
+- No Growth OS, as três skills precisam estar no cadastro do cliente A2A, pela aprovação auditada de lá.
+- Propor anúncio, preparar rascunho do Instagram e follow-up não passam por aqui: no Growth OS, exigem pessoa autenticada.
+
 **Configuração:** todas as variáveis ou nenhuma, senão o servidor não sobe.
 - `OBEDIENT_GROWTH_OS_CARD_URL`, `_TOKEN_URL`, `_CLIENT_ID`, `_SEGREDO` e `_USUARIOS`.
 - O card e o token precisam ser https.
@@ -319,3 +326,33 @@ OBEDIENT_VERCEL_TIME=team_…            (opcional)
 OBEDIENT_DEPLOYS_PROJETOS=[{"id":"recupera_os","nome":"Recupera OS","projeto":"prj_…","saude":"https://…/api/health"}]
 OBEDIENT_DEPLOYS_USUARIOS=<ids separados por vírgula>
 ```
+
+## Situação dos acessos e renovação pelo app (25/12/2026)
+
+As autorizações valem 30 dias. Antes, uma leitura liberada pela linha de comando vencia sem aviso, e o agente
+dizia só que não tinha acesso. O código está em `packages/server/src/acessos.ts`.
+
+**O motivo certo.** Para cada sistema configurado, a situação é uma só: vigente, vence logo (7 dias ou menos),
+venceu, retirado, desconectado ou nunca liberado. Ela sai dos grants e das conexões da pessoa, nunca do modelo.
+
+- **O agente** recebe nas instruções uma linha por sistema que não alcança, com o motivo e o que resolve.
+- **Liberado sem ferramenta** não conta como conectado: servidor MCP que não respondeu, que não ofereceu
+  ferramenta permitida, ou que está fora do mandato da missão aparece com esse motivo.
+- **Conectado com a autorização vencida** também não conta: o Ethics Engine negaria cada chamada.
+
+**Renovar no app** (ação `renovar`) é ato da pessoa e repete exatamente o grant que ela já tinha: mesma
+capacidade, finalidade e limites, por mais 30 dias. A trilha registra `grant.renew`, com a pessoa como autora.
+
+| Condição | Por quê |
+|---|---|
+| Passkey recente (o app sempre pede; o servidor exige) | Dar autoridade ao agente é decisão da pessoa |
+| Só risco baixo, sem valor, dado direto ao OBEDIENT | O que age, compra ou pede código exige o ato original |
+| Venceu ou vence em até 7 dias | Renovar não serve para esticar prazo |
+| Não foi retirado | O que a pessoa tirou não volta por atalho |
+| O sistema continua configurado e a pessoa na lista do dono | O dono do servidor segue decidindo quem pode ter |
+| Agente não está parado | Art. 9º |
+
+O que a pessoa conecta no app (Google, MCP com OAuth) se renova conectando de novo.
+
+**Parar** continua desconectando os sistemas (Art. 9º). O app agora diz isso antes do toque, enquanto o agente
+está parado e, depois, na conexão, com a data em que ela foi desfeita.

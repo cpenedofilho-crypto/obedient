@@ -16,15 +16,17 @@ import { type Database, type OpcoesMotor, Sessoes, comoUsuario, contestacoes, le
 import { contexto } from "./contexto.ts";
 import { type ClienteOAuth, type Cofre, Conexoes, INTEGRACOES, STATE_TTL_MS, concederAoConectar } from "@obedient/integrations";
 import { CONSTITUTION_VERSION } from "@obedient/ethics-engine";
-import { conexoesMcpNoPainel, conexoesNoPainel } from "./painel.ts";
+import { acessosNoPainel, conexoesMcpNoPainel, conexoesNoPainel } from "./painel.ts";
 import { type ConexoesMcp, ROTA_RETORNO_MCP } from "./mcp-oauth.ts";
 import { type ServidorMcp, concederMcp } from "./mcp-servidores.ts";
+import { type FontesDeAcesso, sistemasDaPessoa, situacaoDosAcessos } from "./acessos.ts";
 import { exportarDados } from "./exportar.ts";
 import { aplicarAcao, lerAcao } from "./acoes.ts";
 import { montarPainel } from "./painel.ts";
 import { type ConfigPasskey, Passkeys } from "./passkeys.ts";
 import { rotaDeSaude } from "./saude.ts";
 import { type FonteExterna, ROTA_EVENTOS_EXTERNOS, receberEventoExterno } from "./eventos-externos.ts";
+import { ROTA_DEFESA, prepararCatalogoDefesa, triarDefesa, type ConfigDefesaHomologacao } from "./defesa.ts";
 import { ACOES_QUE_GASTAM, ACOES_SEM_LIMITE, LIMITES_PADRAO, LimiteDeTaxa, type Limites } from "./limite.ts";
 
 export const COOKIE = "__Host-obedient";
@@ -49,6 +51,8 @@ export interface ConfigApi extends ConfigPasskey {
   google?: { cliente: ClienteOAuth; cofre: Cofre; fetch?: typeof fetch };
   /** Servidores MCP que a pessoa conecta com a conta dela (mcp-oauth.ts). */
   mcp?: { conexoes: ConexoesMcp; servidores: readonly ServidorMcp[] };
+  /** Sistemas liberados pela linha de comando (acessos.ts), para avisar o vencimento e renovar. Ausente: nenhum. */
+  acessos?: Pick<FontesDeAcesso, "mcp" | "growthOs" | "deploys">;
   /** Limites de taxa (limite.ts). Ausente: os padrões. */
   limites?: Partial<Limites>;
   /** Token da rota /metrics (saude.ts). Ausente: a rota não existe. */
@@ -57,6 +61,8 @@ export interface ConfigApi extends ConfigPasskey {
   versao?: string | null;
   /** Fontes de eventos externos (eventos-externos.ts). Ausente ou vazio: a rota não existe. */
   eventosExternos?: readonly FonteExterna[];
+  /** Fixtures sintéticas explicitamente injetadas por homologação. Nunca configurado pelo runtime de produção. */
+  defesaHomologacao?: ConfigDefesaHomologacao;
   /** Optional trusted onboarding service; must enforce tenant membership. */
   whatsappOnboarding?: { register(actorId: string, binding: { tenantId: string; wabaId: string; phoneId: string }): Promise<"registered" | "denied" | "conflict"> };
 }
@@ -85,6 +91,7 @@ const cookieDeSessao = (token: string, maxAgeS: number) => `${COOKIE}=${token}; 
 const cookieApagado = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
 
 export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemClock) {
+  const defesa = cfg.defesaHomologacao && process.env.NODE_ENV !== "production" ? prepararCatalogoDefesa(cfg.defesaHomologacao) : null;
   const sessoes = new Sessoes(db, clock);
   const passkeys = new Passkeys(db, cfg, clock);
   const conexoes = cfg.google ? new Conexoes(db, cfg.google.cofre, cfg.google.cliente, cfg.google.fetch ?? fetch, clock) : null;
@@ -95,6 +102,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     if (cfg.mcp) void cfg.mcp.conexoes.descartarRevogacoes(userId).catch((e) => console.error(JSON.stringify({ evento: "conexoes.mcp_descartar_falhou", erro: e instanceof Error ? e.name : "erro" })));
   };
   const idsMcp = (cfg.mcp?.servidores ?? []).filter((s) => s.oauth).map((s) => s.id);
+  /** Os sistemas deste servidor para a pessoa: os que ela conecta no app e os liberados pelo operador. */
+  const sistemasDe = (userId: string) => sistemasDaPessoa({ ...cfg.acessos, google: !!conexoes, mcp: cfg.acessos?.mcp ?? cfg.mcp?.servidores ?? [] }, userId);
   const limite = new LimiteDeTaxa(clock);
   const limites: Limites = { ...LIMITES_PADRAO, ...cfg.limites };
   const ROTAS_DE_ENTRADA = new Set(["/api/convite/opcoes", "/api/convite/concluir", "/api/entrar/opcoes", "/api/entrar"]);
@@ -213,6 +222,19 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     if (!atual) return erro(401, "sessao", "entre de novo com a sua passkey");
     const { s, token } = atual;
 
+    if (p.method === "POST" && caminho === ROTA_DEFESA) {
+      if (!defesa) return erro(404, "rota", "não existe");
+      const l = limite.tentar(`defesa:${s.userId}`, limites.acoes);
+      if (!l.ok) return devagar(l.tentarEmS);
+      const input = comCorpo(p);
+      const r = await comoUsuario(db, s.userId, (tx) =>
+        triarDefesa(contexto(tx, opcoesMotor, clock).motor, s.userId, defesa, input));
+      if (r.status === "ok") return json(200, r);
+      if (r.status === "invalid") return erro(400, "defesa", "pedido inválido");
+      if (r.status === "unavailable") return erro(503, "defesa", "triagem indisponível");
+      return erro(403, "defesa", "triagem não autorizada");
+    }
+
     if (p.method === "POST" && caminho === "/api/whatsapp/numbers") {
       if (!cfg.whatsappOnboarding) return erro(404, "rota", "não existe");
       const l = limite.tentar(`whatsapp:${s.userId}`, limites.acoes);
@@ -242,7 +264,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           const c = contexto(tx, opcoesMotor, clock);
           const conectadas = await tx.query<{ integracao: string; conectada_em: unknown }>("select integracao, conectada_em from obedient.connections where user_id = $1", [s.userId]);
           const painel = await montarPainel(c.motor, c.memoria, c.missoes, await contestacoes(tx, s.userId), await lerIdentificacao(tx, s.userId), s.userId, s.strongAuth, clock.now());
-          return { ...painel, conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
+          const acessos = situacaoDosAcessos(sistemasDe(s.userId), await c.motor.grants.list(s.userId), new Set(conectadas.rows.map((r) => r.integracao)), clock.now());
+          return { ...painel, acessos: acessosNoPainel(acessos), conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
 
@@ -266,7 +289,7 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
         }
       }
       try {
-        const r = await comoUsuario(db, s.userId, (tx) => aplicarAcao(contexto(tx, opcoesMotor, clock), s, acao));
+        const r = await comoUsuario(db, s.userId, (tx) => aplicarAcao(contexto(tx, opcoesMotor, clock), s, acao, sistemasDe(s.userId)));
         // Parar, apagar e desconectar põem credenciais na fila; a revogação no Google vem agora, fora da transação.
         if (["parar", "apagar_tudo", "desconectar"].includes(acao.tipo)) revogarDepois(s.userId);
         return json(200, r);

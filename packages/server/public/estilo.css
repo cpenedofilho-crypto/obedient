@@ -109,6 +109,10 @@ h3 {
   gap: 12px;
 }
 
+.lista[hidden] {
+  display: none;
+}
+
 .cartao,
 .autorizacao,
 .parada {

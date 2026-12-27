@@ -190,6 +190,15 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     assert.equal(await dev.pedir("agenda.ler_semana", "LOW", "READ", {}), "allowed");
   });
 
+  it("leitura perto de vencer: o app avisa, e renovar pede a passkey e vale por 30 dias", async () => {
+    await p.locator("#acessos").getByText(/^Agenda da loja · vence em /).waitFor();
+    assert.deepEqual(await axe(p), []);
+    await p.getByRole("button", { name: "Renovar Agenda da loja" }).click();
+    await p.getByText("Você renovou por 30 dias a leitura de agenda").waitFor();
+    assert.equal(await p.locator("#acessos").isHidden(), true, "renovada, sai do aviso");
+    assert.equal(await dev.pedir("agenda.ler_semana", "LOW", "READ", {}), "allowed");
+  });
+
   it("tirar uma autorização: um toque, e o agente perde o acesso", async () => {
     await p.getByRole("button", { name: /^Tirar a autorização de obedient para as ações que começam com agenda\.ler_/ }).click();
     await p.getByText("Você tirou uma autorização").waitFor();
