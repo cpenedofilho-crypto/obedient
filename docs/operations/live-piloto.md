@@ -3,29 +3,29 @@
 Conversa por voz com o `gpt-live-1.2`, com a câmera só quando a pessoa liga. Opcional e isolado: não muda
 a voz do modo normal, não dá ferramenta ao modelo e não existe sem configuração.
 
-**Estado (27/12/2026):** integrado, testado com uma OpenAI simulada e com **uma chamada real** num Android
+**Estado (27/12/2026):** integrado, testado com uma OpenAI simulada e com **duas chamadas reais** num Android
 físico, dentro do orçamento. Voz e câmera funcionaram. A leitura de valores (R$ 20 para R$ 25) **não foi
 testada**; ver o resultado abaixo.
 
-## Resultado da chamada real (27/12/2026)
+## Resultado das chamadas reais (27/12/2026)
 
-| O que os registros mostram | |
-|---|---|
-| Chamadas | 1, das 17:09:51 às 17:10:35 (Brasília), 44 s; nenhuma aberta, nenhuma incerta |
-| Encerramento | pela pessoa; confirmado pelo provedor (`session.closed` com o uso final) em menos de 1 s |
-| Conexão, do toque até poder falar | 5,3 s, contando o tempo da permissão do microfone |
-| Fim da fala até a voz dele, 5 respostas | 1,6 a 2,4 s; mediana 1,8 s |
-| Câmera | ligada uma vez, cerca de 20 s depois do início |
-| Uso do provedor | 41 s ativos, 0 s em pausa |
-| Custo estimado / confirmado / faturado | US$ 0,0516 / US$ 0,0478 / **falta conferir na fatura** |
-| Orçamento | US$ 0,9522 livre de US$ 1 |
-| Erros | nenhum nos registros do servidor |
+| O que os registros mostram | 1ª | 2ª |
+|---|---|---|
+| Início (Brasília) e duração | 17:09:51, 44 s | 17:13:05, 39 s |
+| Encerramento | pela pessoa, confirmado pelo provedor | pela pessoa, confirmado pelo provedor |
+| Câmera | ligada | ligada |
+| Custo estimado | US$ 0,0516 | US$ 0,0456 |
+| Custo confirmado | US$ 0,0478 | US$ 0,0420 |
+| Conexão, do toque até poder falar | 5,3 s (com a permissão do microfone) | 2,1 s |
+| Fim da fala até a voz dele | 1,6 a 2,4 s; mediana 1,8 s | 1,4 a 1,7 s; duas leituras de 0,08 s são provável eco ou fala por cima, e não contam |
 
-O confirmado usa o preço com vídeo para todo o tempo; a fatura pode vir um pouco menor.
+Total confirmado: **US$ 0,0898**; livre: US$ 0,9102 de US$ 1. Nenhuma chamada aberta, nenhuma incerta, nenhum erro
+nos registros. **Falta conferir na fatura.** O confirmado usa o preço com vídeo para todo o tempo; a fatura
+pode vir um pouco menor.
 
 **Relato do responsável:** "Deu tudo certo", em resposta a quatro perguntas: reconheceu o objeto (um copo de
 café) e a mudança, respondeu rápido e em bom português, parou quando ele falou por cima e disse que não via
-nada com a câmera desligada. Sem detalhe por item, e o OBEDIENT não grava a conversa para conferir.
+nada com a câmera desligada. Sobre a segunda chamada, disse que "deu certo". Sem detalhe por item, e o OBEDIENT não grava a conversa para conferir.
 
 **Não testado com o provedor de verdade:** leitura de valores e a troca de R$ 20 para R$ 25; o corte aos 90 s;
 queda da internet, autorização retirada e reinício do servidor no meio da chamada (só simulados).
@@ -69,8 +69,12 @@ cobra 15 s, abatidos do uso. Uma chamada de 90 s custa no máximo **US$ 0,105**.
 **O que o US$ 1 não garante.** O limite daqui impede chamada nova, mas não desliga uma sessão no
 provedor se TODAS as formas de encerrar falharem. A chamada real mostrou o limite do provedor, que a
 documentação não informa: `expires_at` veio **2 horas** depois do início. No pior caso teórico, duas horas
-ativas com vídeo custariam US$ 8,40, e não US$ 1. Por isso o limite de gasto no projeto da OpenAI é
-obrigatório, não opcional.
+ativas com vídeo custariam US$ 8,40, e não US$ 1.
+
+No projeto da OpenAI, ligar **Limits, Edit spend limit, Enforce a hard limit**: sem essa opção, o valor só gera
+aviso. Com ela, pedidos novos recebem 429 depois do limite, com algum atraso. A documentação **não diz** se isso
+derruba uma sessão ao vivo que já esteja aberta, então ele reduz o risco, mas não o elimina.
+([limites de gasto](https://developers.openai.com/api/docs/guides/spend-limits))
 
 ## Privacidade
 
@@ -121,6 +125,19 @@ O servidor se recusa a subir com o Live ligado fora de homologação.
 - [ ] Conferir a fatura do projeto e rodar `live conciliar <chamada> <valor>`.
 
 Cabe em 90 s se as perguntas forem seguidas. Se a chamada terminar **incerta**, parar e conciliar.
+
+## Antes de ir para a produção
+
+O código de hoje se recusa a ligar em produção, de propósito. Para o uso normal, falta:
+
+- **Decisão do responsável:** duração por chamada e teto por mês. O US$ 1 é do piloto e não se renova.
+- **Código:** orçamento mensal (exige migration nova: a 0027 só aceita um orçamento do Live por pessoa),
+  autorização explícita para produção e insistir no encerramento de uma chamada incerta até o provedor confirmar
+  ou o prazo dele acabar.
+- **Testes reais:** R$ 20 para R$ 25, corte aos 90 s e queda da internet no meio da chamada.
+- **Banco:** 0022, 0027 e a nova, pelo runbook. Só acrescentam tabelas. O código que está em produção (`3e5fd06`)
+  passou nos 868 testes com a 0022 e a 0027 aplicadas (867 passaram, 1 pulado, 0 falhas).
+- **Chave própria da produção**, em projeto separado na OpenAI com o limite rígido ligado.
 
 ## Voltar atrás
 
