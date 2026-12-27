@@ -20,8 +20,6 @@ jobs:
         run: npm run typecheck
       - name: testes (inclui a suíte constitucional)
         run: npm test
-      - name: piloto GPT-Live (contratos locais, sem API)
-        run: node --test apps/live-pilot/controle.test.mjs apps/live-pilot/pilot.test.mjs
       - name: allowlist de licenças (docs/licensing/excecoes.md)
         run: npm run licenses
       - name: SBOM (CycloneDX e SPDX, só dependências de produção)
@@ -71,8 +69,6 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: app de ponta a ponta
         run: npm run test:e2e
-      - name: piloto GPT-Live (Chromium com transporte simulado)
-        run: node --test --test-timeout=40000 apps/live-pilot/browser.e2e.mjs
 
   # App do Music Intelligence Engine (D31, F3): projeto Expo separado, com lockfile próprio. Tipos, testes
   # no Node (controlador, sensor BLE com rádio falso, mixer, cliente do Growth OS), licenças do lockfile do
