@@ -20,7 +20,7 @@ const quadro = /** @type {HTMLCanvasElement} */ ($("quadro"));
 /**
  * @typedef {{ peer: RTCPeerConnection, inicio: number, aborto: AbortController, id: string | null, mic: MediaStream | null,
  *   video: RTCRtpTransceiver | null, fonte: MediaStream | null, qual: "camera" | "painel" | null, pronta: boolean, mexendo: boolean,
- *   fechando: boolean, conexaoMs: number | null, respostasMs: number[], relogios: number[], som: AudioContext | null }} Chamada
+ *   fechando: boolean, conexaoMs: number | null, respostasMs: number[], relogios: number[], som: AudioContext | null, eventos: RTCDataChannel | null }} Chamada
  */
 /** @type {Chamada | null} */
 let atual = null;
@@ -74,7 +74,7 @@ function desenhar() {
 
 const MOTIVOS = /** @type {Record<string, string>} */ ({
   pela_pessoa: "você encerrou",
-  prazo: "chegou aos 90 segundos",
+  prazo: "chegou ao tempo máximo da chamada",
   sem_sinal_do_aparelho: "o aparelho parou de responder",
   autorizacao_retirada: "a autorização acabou ou foi retirada",
   controle_perdido: "o servidor perdeu o controle da chamada",
@@ -82,6 +82,10 @@ const MOTIVOS = /** @type {Record<string, string>} */ ({
 });
 
 function mostrar() {
+  // O painel fictício é só do teste.
+  const piloto = estado?.termos.orcamento === "piloto";
+  $("fixo").hidden = !piloto;
+  b("painel").hidden = !piloto;
   const emChamada = !!atual;
   $("antes").hidden = emChamada || !estado;
   $("durante").hidden = !emChamada;
@@ -141,8 +145,8 @@ async function carregar() {
   const t = estado.termos;
   $("condicoes").replaceChildren(
     ...[
-      `Até ${t.duracao_maxima_s} segundos por chamada; o servidor encerra sozinho.`,
-      `Teto de ${usd(t.custo_maximo_micros)} para o teste inteiro. Restam ${usd(estado.orcamento?.disponivelMicros ?? 0)}.`,
+      `Até ${t.duracao_maxima_s / 60} minutos por chamada, ou ${usd(t.custo_por_chamada_micros)}; o servidor encerra sozinho.`,
+      `Teto de ${usd(t.custo_maximo_micros)} ${t.orcamento === "mensal" ? "por mês" : "para o teste inteiro"}. Restam ${usd(estado.orcamento?.disponivelMicros ?? 0)}.`,
       `Modelo ${t.modelo}, da ${t.destino}, sem acesso a nenhuma ferramenta.`,
       "Câmera desligada até você ligar. O OBEDIENT não grava áudio, vídeo nem transcrição.",
     ].map((texto) => Object.assign(document.createElement("li"), { textContent: texto })),
@@ -206,13 +210,22 @@ async function encerrar(c, texto) {
   let ch = null;
   if (id) {
     // O servidor espera a confirmação do provedor; a conexão de mídia fica de pé até lá.
-    ch = await pedir("encerrar", { chamada: id }, { manter: true }).then((r) => r.chamada, () => null);
+    ch = await pedir("encerrar", { chamada: id }, { manter: true, sinal: AbortSignal.timeout(15_000) }).then((r) => r.chamada, () => null);
+    // O servidor não respondeu ou não conseguiu confirmar: o aparelho manda a OpenAI encerrar, direto. É o único comando que ele tem.
+    if ((!ch || ch.estado === "incerta") && c.eventos?.readyState === "open") {
+      try {
+        c.eventos.send(JSON.stringify({ type: "session.close" }));
+        await new Promise((ok) => setTimeout(ok, 500));
+      } catch {
+        // a conexão também caiu: o servidor cuida
+      }
+    }
     if (conexaoMs !== null) void pedir("medidas", { chamada: id, conexaoMs, respostasMs }).catch(() => {});
   }
   soltar(c, texto);
   if (ch) mostrarResultado({ ...ch, conexaoMs, respostasMs });
   await carregar();
-  situar(ch?.estado === "incerta" ? "Encerrada, mas sem o consumo confirmado. Nenhuma outra começa até conferir a fatura." : texto);
+  situar(ch?.estado === "incerta" ? "Encerrada, mas sem o consumo confirmado. O servidor continua conferindo com a OpenAI; outra só começa depois disso." : texto);
 }
 
 /** @param {RTCPeerConnection} peer @param {AbortSignal} aborto @returns {Promise<void>} */
@@ -273,7 +286,7 @@ async function iniciar() {
   const h264 = codecs.filter((x) => x.mimeType.toLowerCase() === "video/h264");
   if (!h264.length) return errar("Este aparelho não oferece vídeo H.264, que o modelo exige. Nada foi gasto.");
   /** @type {Chamada} */
-  const c = { peer: new RTCPeerConnection(), inicio: performance.now(), aborto: new AbortController(), id: null, mic: null, video: null, fonte: null, qual: null, pronta: false, mexendo: false, fechando: false, conexaoMs: null, respostasMs: [], relogios: [], som: null };
+  const c = { peer: new RTCPeerConnection(), inicio: performance.now(), aborto: new AbortController(), id: null, mic: null, video: null, fonte: null, qual: null, pronta: false, mexendo: false, fechando: false, conexaoMs: null, respostasMs: [], relogios: [], som: null, eventos: null };
   atual = c;
   situar("Pedindo o microfone…");
   $("tempo").textContent = "0:00";
@@ -292,7 +305,7 @@ async function iniciar() {
     // O vídeo é negociado agora, sem câmera nenhuma: ligar depois não pede outra sessão.
     c.video = c.peer.addTransceiver("video", { direction: "sendonly" });
     c.video.setCodecPreferences?.([...h264, ...codecs.filter((x) => /rtx|red|ulpfec/i.test(x.mimeType))]);
-    const eventos = c.peer.createDataChannel("oai-events");
+    const eventos = (c.eventos = c.peer.createDataChannel("oai-events"));
     eventos.addEventListener("message", ({ data }) => {
       if (atual !== c || typeof data !== "string") return;
       let tipo;

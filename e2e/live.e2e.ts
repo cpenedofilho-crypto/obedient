@@ -22,7 +22,7 @@ const erros: string[] = [];
 function simularMidia() {
   if (!navigator.mediaDevices) return; // about:blank
   const w = window as unknown as Record<string, any>;
-  const v = (w.__v = { mic: 0, camera: 0, negarCamera: false, enviados: [] as (MediaStreamTrack | null)[], fechado: 0, trilhas: [] as MediaStreamTrack[], canal: null as any });
+  const v = (w.__v = { mic: 0, camera: 0, negarCamera: false, enviados: [] as (MediaStreamTrack | null)[], fechado: 0, trilhas: [] as MediaStreamTrack[], comandos: [] as string[], canal: null as any });
   navigator.mediaDevices.getUserMedia = async (c) => {
     let s: MediaStream;
     if (c?.video) {
@@ -41,6 +41,10 @@ function simularMidia() {
   const linhas = ["v=0", "s=-", "m=audio 9 UDP/TLS/RTP/SAVPF 111", "a=sendrecv", "m=video 9 UDP/TLS/RTP/SAVPF 102", "a=rtpmap:102 H264/90000", "a=sendonly", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", ""];
   w.RTCRtpSender.getCapabilities = () => ({ codecs: [{ mimeType: "video/H264", clockRate: 90000 }], headerExtensions: [] });
   class Canal extends EventTarget {
+    readyState = "open";
+    send(dados: string) {
+      v.comandos.push(dados);
+    }
     emitir(type: string) {
       this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type }) }));
     }
@@ -151,7 +155,7 @@ describe("Live no celular (transporte simulado)", () => {
     await comecar();
     assert.deepEqual(await v("[v.mic, v.camera, v.enviados.length]"), [1, 0, 0]);
     await p.getByText(/^US\$ 0,0\d+$/).first().waitFor();
-    await p.getByText(/^0:0\d de 1:30$/).waitFor();
+    await p.getByText(/^0:0\d de 3:00$/).waitFor();
     assert.deepEqual(await axe(), []);
     const pequenos = await p.locator("button, input, a").evaluateAll((es) => es.filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getBoundingClientRect()).filter((r) => r.height < 44 || r.width < 44).length);
     assert.equal(pequenos, 0);
@@ -192,11 +196,22 @@ describe("Live no celular (transporte simulado)", () => {
     assert.equal(dev.openai!.abertas.size, 0);
   });
 
-  it("o orçamento mostra o gasto das duas chamadas, e a página não teve erro", async () => {
+  it("servidor sem responder ao encerrar: o aparelho manda o provedor encerrar, e o servidor encerra por falta de sinal", async () => {
+    await comecar();
+    await p.route("**/api/live/encerrar", (r) => r.abort());
+    await botao("Encerrar").click();
+    await p.waitForFunction("window.__v.fechado === 1");
+    assert.deepEqual(await v("v.comandos"), ['{"type":"session.close"}']);
+    await p.unroute("**/api/live/encerrar");
+    for (let i = 0; i < 100 && dev.openai!.abertas.size; i++) await new Promise((ok) => setTimeout(ok, 100));
+    assert.equal(dev.openai!.abertas.size, 0);
+  });
+
+  it("o orçamento mostra o gasto das três chamadas, e a página não teve erro", async () => {
     await p.goto(`${dev.url}/live.html`);
     await p.waitForFunction(() => !/Carregando/.test(document.getElementById("status")!.textContent ?? ""));
     const livre = await p.evaluate(async () => (await (await fetch("/api/live/estado")).json()).orcamento.disponivelMicros as number);
-    assert.equal(livre, 1_000_000 - 2 * 17_500);
+    assert.equal(livre, 1_000_000 - 3 * 17_500);
     assert.deepEqual(erros, []);
   });
 });

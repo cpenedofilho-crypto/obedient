@@ -16,7 +16,7 @@
       <a class="voltar" href="/">Voltar ao app</a>
     </header>
     <main id="conteudo">
-      <p class="ajuda">Teste de conversa por voz, com a câmera só se você ligar. Ele conversa e descreve; não faz nada por você.</p>
+      <p class="ajuda">Conversa por voz, com a câmera só se você ligar. Ele conversa e descreve; não faz nada por você.</p>
       <p id="status" class="situacao" role="status">Carregando…</p>
       <p id="erro" class="erro" role="alert"></p>
       <a id="entrar" class="botao principal" href="/" hidden>Entrar no app</a>
@@ -24,7 +24,7 @@
       <section id="antes" hidden aria-labelledby="t-antes">
         <h2 id="t-antes">Antes de começar</h2>
         <ul id="condicoes" class="condicoes"></ul>
-        <label class="aceite"><input id="aceite" type="checkbox" /> <span>Entendo que a minha voz, e a imagem quando eu ligar a câmera, vão para a OpenAI. Vou usar só dados fictícios.</span></label>
+        <label class="aceite"><input id="aceite" type="checkbox" /> <span>Entendo que a minha voz, e a imagem quando eu ligar a câmera, vão para a OpenAI. Não vou mostrar senha, documento nem dado de cliente.</span></label>
         <div class="acoes">
           <button id="liberar" class="botao" type="button" disabled>Liberar uma chamada</button>
           <button id="iniciar" class="botao principal" type="button" disabled>Iniciar chamada</button>
@@ -41,7 +41,7 @@
         <div class="acoes">
           <button id="mic" class="botao" type="button" aria-pressed="true" disabled>Microfone ligado</button>
           <button id="camera" class="botao" type="button" aria-pressed="false" disabled>Ligar a câmera</button>
-          <button id="painel" class="botao discreto" type="button" aria-pressed="false" disabled>Mostrar o painel fictício</button>
+          <button id="painel" class="botao discreto" type="button" aria-pressed="false" hidden disabled>Mostrar o painel fictício</button>
         </div>
         <p id="video-status" class="ajuda" aria-live="polite">Vídeo desligado.</p>
         <video id="previa" muted playsinline autoplay hidden aria-label="O que está sendo compartilhado"></video>
@@ -54,7 +54,7 @@
         <dl id="resultado" class="resultado"></dl>
       </section>
 
-      <section aria-labelledby="t-fixo">
+      <section id="fixo" hidden aria-labelledby="t-fixo">
         <h2 id="t-fixo">Painel fictício</h2>
         <canvas id="quadro" width="640" height="310" role="img" aria-label="Pedido fictício de R$ 20"></canvas>
         <button id="trocar" class="botao discreto" type="button">Mudar o total para R$ 25</button>
