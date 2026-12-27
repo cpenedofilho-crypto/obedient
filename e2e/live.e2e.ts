@@ -86,7 +86,8 @@ async function comecar() {
   await botao("Liberar uma chamada").click();
   await p.getByText("Liberada. Você tem 10 minutos para iniciar.").waitFor();
   await botao("Iniciar chamada").click();
-  await p.getByText("Conectado. Pode falar.").waitFor();
+  await p.waitForFunction(() => /Conectado/.test(document.getElementById("status")!.textContent!) || document.getElementById("erro")!.textContent);
+  assert.deepEqual([await p.locator("#status").textContent(), await p.locator("#erro").textContent()], ["Conectado. Pode falar.", ""]);
 }
 
 before(async () => {
@@ -121,7 +122,8 @@ describe("Live no celular (transporte simulado)", () => {
   });
 
   it("sem entrar, a tela manda para o app; depois, o atalho aparece no menu", async () => {
-    await p.addInitScript(simularMidia);
+    // O tsx embrulha funções nomeadas em __name(), que não existe dentro da página.
+    await p.addInitScript({ content: `(() => { const __name = (f) => f; (${simularMidia})(); })()` });
     await p.goto(`${dev.url}/live.html`);
     await p.getByText("Entre no app com a sua passkey").waitFor();
     await p.goto(dev.url);
