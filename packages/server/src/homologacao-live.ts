@@ -87,7 +87,16 @@ export async function preparar(db: Database, dono: URL, env: Ambiente): Promise<
   await comoUsuario(db, usuario, async (tx) => {
     const l = new PgLive(tx, usuario);
     const o = await l.lerOrcamento(tenant);
-    if (o) return void feito.push(`orçamento: já existia, US$ ${(o.disponivelMicros / 1e6).toFixed(4)} livre de US$ ${(o.limiteMicros / 1e6).toFixed(4)}; chamadas registradas: ${(await l.listar()).length}`);
+    if (o) {
+      const chamadas = await l.listar();
+      feito.push(`orçamento: já existia, US$ ${(o.disponivelMicros / 1e6).toFixed(4)} livre de US$ ${(o.limiteMicros / 1e6).toFixed(4)}; chamadas registradas: ${chamadas.length}`);
+      // O mesmo que `live ver`: tempos, custo e uso. Conteúdo da conversa não existe no banco.
+      for (const c of chamadas)
+        feito.push(
+          `chamada ${JSON.stringify({ id: c.id, estado: c.estado, motivo: c.motivo, inicio: c.despachadaEm, fim: c.terminadaEm, camera: c.cameraUsada, reservado: c.reservadoMicros, estimado: c.estimadoMicros, confirmado: c.confirmadoMicros, faturado: c.faturadoMicros, uso: c.uso, medidas: c.medidas })}`,
+        );
+      return;
+    }
     await l.abrirOrcamento(tenant, TETO_PILOTO_MICROS);
     feito.push("orçamento: aberto em US$ 1");
   });
