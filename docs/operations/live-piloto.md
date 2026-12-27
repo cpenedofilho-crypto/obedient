@@ -3,9 +3,32 @@
 Conversa por voz com o `gpt-live-1.2`, com a câmera só quando a pessoa liga. Opcional e isolado: não muda
 a voz do modo normal, não dá ferramenta ao modelo e não existe sem configuração.
 
-**Estado (27/12/2026):** integrado ao servidor e testado com uma OpenAI simulada. **Não homologado:**
-nenhuma chamada real foi feita. Voz, visão, latência, estabilidade e cobrança só se conhecem na chamada
-de verdade, num Android.
+**Estado (27/12/2026):** integrado, testado com uma OpenAI simulada e com **uma chamada real** num Android
+físico, dentro do orçamento. Voz e câmera funcionaram. A leitura de valores (R$ 20 para R$ 25) **não foi
+testada**; ver o resultado abaixo.
+
+## Resultado da chamada real (27/12/2026)
+
+| O que os registros mostram | |
+|---|---|
+| Chamadas | 1, das 17:09:51 às 17:10:35 (Brasília), 44 s; nenhuma aberta, nenhuma incerta |
+| Encerramento | pela pessoa; confirmado pelo provedor (`session.closed` com o uso final) em menos de 1 s |
+| Conexão, do toque até poder falar | 5,3 s, contando o tempo da permissão do microfone |
+| Fim da fala até a voz dele, 5 respostas | 1,6 a 2,4 s; mediana 1,8 s |
+| Câmera | ligada uma vez, cerca de 20 s depois do início |
+| Uso do provedor | 41 s ativos, 0 s em pausa |
+| Custo estimado / confirmado / faturado | US$ 0,0516 / US$ 0,0478 / **falta conferir na fatura** |
+| Orçamento | US$ 0,9522 livre de US$ 1 |
+| Erros | nenhum nos registros do servidor |
+
+O confirmado usa o preço com vídeo para todo o tempo; a fatura pode vir um pouco menor.
+
+**Relato do responsável:** "Deu tudo certo", em resposta a quatro perguntas: reconheceu o objeto (um copo de
+café) e a mudança, respondeu rápido e em bom português, parou quando ele falou por cima e disse que não via
+nada com a câmera desligada. Sem detalhe por item, e o OBEDIENT não grava a conversa para conferir.
+
+**Não testado com o provedor de verdade:** leitura de valores e a troca de R$ 20 para R$ 25; o corte aos 90 s;
+queda da internet, autorização retirada e reinício do servidor no meio da chamada (só simulados).
 
 ## Como uma chamada acontece
 
@@ -44,9 +67,10 @@ cobra 15 s, abatidos do uso. Uma chamada de 90 s custa no máximo **US$ 0,105**.
   isso todo tempo ativo conta como vídeo.
 
 **O que o US$ 1 não garante.** O limite daqui impede chamada nova, mas não desliga uma sessão no
-provedor se TODAS as formas de encerrar falharem. A documentação não diz a duração máxima de uma sessão
-(o servidor grava `provider_expira_em` quando ela é informada). Mantenha também o limite de gasto no
-projeto da OpenAI.
+provedor se TODAS as formas de encerrar falharem. A chamada real mostrou o limite do provedor, que a
+documentação não informa: `expires_at` veio **2 horas** depois do início. No pior caso teórico, duas horas
+ativas com vídeo custariam US$ 8,40, e não US$ 1. Por isso o limite de gasto no projeto da OpenAI é
+obrigatório, não opcional.
 
 ## Privacidade
 
