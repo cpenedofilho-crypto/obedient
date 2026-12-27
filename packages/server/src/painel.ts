@@ -349,6 +349,16 @@ export function textoDaAtividade(e: AuditEntry): Pick<ItemAtividade, "texto" | "
       return { texto: `Você conectou ${nomeDaIntegracao(e.systemId)}`, tom: "bom" };
     case "connection.removed:revoked":
       return { texto: `Você desconectou ${nomeDaIntegracao(e.systemId)}`, tom: "neutro" };
+    case "live.started:info":
+      return { texto: "Você iniciou uma conversa ao vivo", tom: "neutro" };
+    case "live.camera:info":
+      return { texto: "Você ligou a câmera na conversa ao vivo", tom: "atencao" };
+    case "live.camera:revoked":
+      return { texto: "Você desligou a câmera na conversa ao vivo", tom: "neutro" };
+    case "live.ended:info":
+      return { texto: `A conversa ao vivo terminou${motivo}`, tom: "neutro" };
+    case "live.ended:failed":
+      return { texto: "A conversa ao vivo terminou sem o consumo confirmado; nenhuma outra começa até conferir a fatura", tom: "atencao" };
     case "user.data_erased:info":
       return { texto: `Você apagou o que o OBEDIENT sabia sobre você${motivo}`, tom: "neutro" };
     default:

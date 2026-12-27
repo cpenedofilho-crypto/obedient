@@ -26,6 +26,7 @@ import { montarPainel } from "./painel.ts";
 import { type ConfigPasskey, Passkeys } from "./passkeys.ts";
 import { rotaDeSaude } from "./saude.ts";
 import { type FonteExterna, ROTA_EVENTOS_EXTERNOS, receberEventoExterno } from "./eventos-externos.ts";
+import { type Live, ROTA_LIVE } from "./live.ts";
 import { ROTA_DEFESA, prepararCatalogoDefesa, triarDefesa, type ConfigDefesaHomologacao } from "./defesa.ts";
 import { ACOES_QUE_GASTAM, ACOES_SEM_LIMITE, LIMITES_PADRAO, LimiteDeTaxa, type Limites } from "./limite.ts";
 
@@ -63,6 +64,8 @@ export interface ConfigApi extends ConfigPasskey {
   eventosExternos?: readonly FonteExterna[];
   /** Fixtures sintéticas explicitamente injetadas por homologação. Nunca configurado pelo runtime de produção. */
   defesaHomologacao?: ConfigDefesaHomologacao;
+  /** OBEDIENT Live (live.ts), só em homologação. Ausente: as rotas não existem. */
+  live?: Live;
   /** Optional trusted onboarding service; must enforce tenant membership. */
   whatsappOnboarding?: { register(actorId: string, binding: { tenantId: string; wabaId: string; phoneId: string }): Promise<"registered" | "denied" | "conflict"> };
 }
@@ -235,6 +238,16 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
       return erro(403, "defesa", "triagem não autorizada");
     }
 
+    if (cfg.live && caminho?.startsWith(ROTA_LIVE) && (p.method === "GET" || p.method === "POST")) {
+      const nome = caminho.slice(ROTA_LIVE.length);
+      if (p.method === "POST" && !cfg.live.semLimite.has(nome)) {
+        const l = limite.tentar(`acoes:${s.userId}`, limites.acoes);
+        if (!l.ok) return devagar(l.tentarEmS);
+      }
+      const r = await cfg.live.atender(p.method, nome, s, token, p.method === "POST" ? comCorpo(p) : {});
+      return json(r.status, r.dados);
+    }
+
     if (p.method === "POST" && caminho === "/api/whatsapp/numbers") {
       if (!cfg.whatsappOnboarding) return erro(404, "rota", "não existe");
       const l = limite.tentar(`whatsapp:${s.userId}`, limites.acoes);
@@ -265,7 +278,7 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
           const conectadas = await tx.query<{ integracao: string; conectada_em: unknown }>("select integracao, conectada_em from obedient.connections where user_id = $1", [s.userId]);
           const painel = await montarPainel(c.motor, c.memoria, c.missoes, await contestacoes(tx, s.userId), await lerIdentificacao(tx, s.userId), s.userId, s.strongAuth, clock.now());
           const acessos = situacaoDosAcessos(sistemasDe(s.userId), await c.motor.grants.list(s.userId), new Set(conectadas.rows.map((r) => r.integracao)), clock.now());
-          return { ...painel, acessos: acessosNoPainel(acessos), conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
+          return { ...painel, live: cfg.live?.usuario === s.userId, acessos: acessosNoPainel(acessos), conexoes: [...conexoesNoPainel(conectadas.rows, !!conexoes), ...conexoesMcpNoPainel(cfg.mcp?.servidores ?? [], conectadas.rows, s.userId)] };
         }),
       );
 

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0c15" />
+    <title>OBEDIENT ao vivo</title>
+    <link rel="icon" href="/icone.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/estilo.css" />
+    <link rel="stylesheet" href="/live.css" />
+    <script type="module" src="/live.js"></script>
+  </head>
+  <body>
+    <header class="topo">
+      <h1>OBEDIENT ao vivo</h1>
+      <a class="voltar" href="/">Voltar ao app</a>
+    </header>
+    <main id="conteudo">
+      <p class="ajuda">Teste de conversa por voz, com a câmera só se você ligar. Ele conversa e descreve; não faz nada por você.</p>
+      <p id="status" class="situacao" role="status">Carregando…</p>
+      <p id="erro" class="erro" role="alert"></p>
+      <a id="entrar" class="botao principal" href="/" hidden>Entrar no app</a>
+
+      <section id="antes" hidden aria-labelledby="t-antes">
+        <h2 id="t-antes">Antes de começar</h2>
+        <ul id="condicoes" class="condicoes"></ul>
+        <label class="aceite"><input id="aceite" type="checkbox" /> <span>Entendo que a minha voz, e a imagem quando eu ligar a câmera, vão para a OpenAI. Vou usar só dados fictícios.</span></label>
+        <div class="acoes">
+          <button id="liberar" class="botao" type="button" disabled>Liberar uma chamada</button>
+          <button id="iniciar" class="botao principal" type="button" disabled>Iniciar chamada</button>
+        </div>
+        <p class="ajuda">Liberar pede a sua passkey e vale por 10 minutos, para uma chamada só.</p>
+      </section>
+
+      <section id="durante" hidden aria-labelledby="t-durante">
+        <h2 id="t-durante">Chamada</h2>
+        <dl class="medidores">
+          <div><dt>Tempo</dt><dd id="tempo">0:00</dd></div>
+          <div><dt>Custo estimado</dt><dd id="custo">US$ 0,000</dd></div>
+        </dl>
+        <div class="acoes">
+          <button id="mic" class="botao" type="button" aria-pressed="true" disabled>Microfone ligado</button>
+          <button id="camera" class="botao" type="button" aria-pressed="false" disabled>Ligar a câmera</button>
+          <button id="painel" class="botao discreto" type="button" aria-pressed="false" disabled>Mostrar o painel fictício</button>
+        </div>
+        <p id="video-status" class="ajuda" aria-live="polite">Vídeo desligado.</p>
+        <video id="previa" muted playsinline autoplay hidden aria-label="O que está sendo compartilhado"></video>
+        <button id="encerrar" class="botao parar" type="button">Encerrar</button>
+      </section>
+      <audio id="voz" autoplay></audio>
+
+      <section id="depois" hidden aria-labelledby="t-depois">
+        <h2 id="t-depois">Última chamada</h2>
+        <dl id="resultado" class="resultado"></dl>
+      </section>
+
+      <section aria-labelledby="t-fixo">
+        <h2 id="t-fixo">Painel fictício</h2>
+        <canvas id="quadro" width="640" height="310" role="img" aria-label="Pedido fictício de R$ 20"></canvas>
+        <button id="trocar" class="botao discreto" type="button">Mudar o total para R$ 25</button>
+      </section>
+    </main>
+  </body>
+</html>
