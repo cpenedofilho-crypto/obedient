@@ -57,19 +57,27 @@ projeto da OpenAI.
   treino por padrão; registros de monitoramento de abuso ficam por até 30 dias; sem estado guardado,
   porque o pedido leva `store: false`.
 
-## Ligar em homologação
+## O ambiente de homologação
 
-Só com autorização do responsável: cria serviço e banco (o Railway cobra), aplica migrations e cadastra
-credencial. Não reaproveitar `obedient-piloto` nem o banco dele: é outro piloto, em outra branch.
+Criado em 27/12/2026, com autorização do responsável: projeto **`obedient-live-homologacao`** no Railway,
+separado do projeto da produção e do `obedient-piloto`. Não há variável, banco nem rede em comum.
 
-1. Serviço novo no ambiente `homologacao`, com Postgres próprio, apontando para a branch deste PR, sem
-   deploy automático. Domínio HTTPS do próprio Railway.
-2. Variáveis, além das normais do servidor (`OBEDIENT_ORIGIN`, bancos):
-   `OBEDIENT_AMBIENTE=homologacao`, `OBEDIENT_LIVE=ligado`, `OBEDIENT_LIVE_USUARIO`,
-   `OBEDIENT_LIVE_ORGANIZACAO` e `OBEDIENT_LIVE_OPENAI_KEY` (só no serviço, nunca em conversa, log ou
-   commit). `OBEDIENT_AGENTE` fica desligado.
-3. `cli.ts migrar` (aplica até a 0021, a 0022 do Intelligence Economy e a 0027 do Live).
-4. `cli.ts live orcamento` e `cli.ts convite <usuario>`.
+| Peça | Como está |
+|---|---|
+| `obedient-live` | https://obedient-live-homologacao.up.railway.app, preso a um commit: push não publica |
+| `Postgres` | só na rede privada, sem endereço público; dados fictícios |
+
+- **Antes de cada deploy**, `homologacao-live.ts preparar`: migrations (0022 e 0027 inclusive), o papel do
+  servidor sem posse do schema, o orçamento (uma vez, não se renova) e o convite.
+- **O servidor**, `homologacao-live.ts servir`: tira do processo a credencial do dono do banco. A do
+  servidor sai dela por HMAC; ninguém cria nem vê senha.
+- **A chave da OpenAI**: variável `OBEDIENT_LIVE_OPENAI_KEY` do serviço `obedient-live`, posta pelo
+  responsável no painel do Railway. Sem ela, o servidor sobe com o Live desligado: a tela e as rotas não
+  existem. `OBEDIENT_LIVE` não precisa ser posta.
+- **Convite novo**: gerar um código, pôr só o hash dele (`hashDoConvite`) em `OBEDIENT_LIVE_CONVITE_HASH` e
+  publicar de novo. Vale 24 h e só existe enquanto a pessoa não tem passkey.
+- **Apagar tudo**: no Railway, projeto `obedient-live-homologacao`, Settings, Danger, Delete Project. E
+  revogar a chave no projeto da OpenAI.
 
 O servidor se recusa a subir com o Live ligado fora de homologação.
 
