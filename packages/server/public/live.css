@@ -1,0 +1,63 @@
+/* A tela do OBEDIENT Live. O resto vem de estilo.css. */
+.voltar {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--primario);
+}
+.situacao {
+  font-size: 19px;
+  font-weight: 600;
+}
+.condicoes {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.aceite {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  background: var(--superficie);
+}
+.aceite input {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  accent-color: var(--primario);
+}
+.medidores,
+.resultado {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 0;
+}
+.medidores dt,
+.resultado dt {
+  color: var(--suave);
+  font-size: 15px;
+}
+.medidores dd,
+.resultado dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.medidores dd {
+  font-size: 28px;
+}
+#previa,
+#quadro {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  border-radius: 12px;
+  background: #000;
+}
+#previa[hidden] {
+  display: none;
+}

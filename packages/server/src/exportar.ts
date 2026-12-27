@@ -6,7 +6,7 @@
 // da verificação da cadeia, para que a pessoa possa conferir fora daqui que nada foi alterado.
 
 import { CONSTITUTION_VERSION, verifyChain } from "@obedient/ethics-engine";
-import { type Executor, contestacoes, lerIdentificacao } from "@obedient/store-postgres";
+import { type Executor, PgLive, contestacoes, lerIdentificacao } from "@obedient/store-postgres";
 import type { Contexto } from "./contexto.ts";
 
 export const FORMATO_EXPORTACAO = "obedient-exportacao/1";
@@ -38,6 +38,8 @@ export async function exportarDados(ctx: Contexto, userId: string, agora: Date) 
     identificacao: await lerIdentificacao(tx, userId),
     // Só o que está conectado e com quais permissões; a credencial nunca sai do servidor.
     conexoes: (await tx.query("select integracao, escopos, conectada_em from obedient.connections where user_id = $1 order by integracao", [userId])).rows,
+    // Chamadas ao vivo: horários, custo e tempos. Áudio, imagem e transcrição nunca foram guardados.
+    chamadasAoVivo: (await new PgLive(tx, userId).listar()).map(({ providerSessionId: _, ...c }) => c),
     trilha,
     trilhaIntegra,
   };

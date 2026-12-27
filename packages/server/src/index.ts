@@ -7,3 +7,5 @@ export * from "./http.ts";
 export * from "./contexto.ts";
 export * from "./processador.ts";
 export * from "./exportar.ts";
+export * from "./live.ts";
+export * from "./live-controle.ts";

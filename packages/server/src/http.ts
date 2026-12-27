@@ -25,6 +25,11 @@ export const CABECALHOS_DE_SEGURANCA: Record<string, string> = {
   "cross-origin-resource-policy": "same-origin",
 };
 
+/** A tela do Live: só ela pode pedir câmera e microfone, e só existe com o Live ligado (live.ts). */
+const PAGINA_LIVE = "/live.html";
+const ARQUIVOS_LIVE = new Set([PAGINA_LIVE, "/live.js", "/live.css"]);
+const PERMISSOES_LIVE = "camera=(self), microphone=(self), geolocation=(), payment=(), display-capture=()";
+
 const TIPOS: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -70,7 +75,7 @@ async function lerCorpo(req: IncomingMessage): Promise<string | null> {
 
 const ROTAS_DE_SAUDE = new Set(["/health", "/ready", "/metrics"]);
 
-export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLICO, whatsappWebhook?: (request: Request) => Promise<Response>): Server {
+export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLICO, whatsappWebhook?: (request: Request) => Promise<Response>, opcoes: { live?: boolean } = {}): Server {
   return createServer(async (req, res) => {
     const enviar = (r: Resposta) => {
       res.writeHead(r.status, { ...CABECALHOS_DE_SEGURANCA, ...r.headers });
@@ -101,7 +106,10 @@ export function servidorHttp(api: (p: Pedido) => Promise<Resposta>, raiz = PUBLI
         return enviar(await api({ method: req.method ?? "GET", path, headers, body }));
       }
       if (req.method !== "GET" && req.method !== "HEAD") return enviar({ status: 405, headers: { "content-type": "text/plain" }, body: "método não aceito" });
+      const arquivo = path.split("?")[0] ?? "/";
+      if (ARQUIVOS_LIVE.has(arquivo) && !opcoes.live) return enviar({ status: 404, headers: { "content-type": "text/plain" }, body: "não existe" });
       const r = await arquivoEstatico(path, raiz);
+      if (r && ARQUIVOS_LIVE.has(arquivo)) r.headers = { ...r.headers, "cache-control": "no-store", ...(arquivo === PAGINA_LIVE ? { "permissions-policy": PERMISSOES_LIVE } : {}) };
       // Rota desconhecida do app cai na página inicial (o app é uma página só).
       return enviar(r ?? (await arquivoEstatico("/", raiz)) ?? { status: 404, headers: { "content-type": "text/plain" }, body: "não existe" });
     } catch (e) {

@@ -8,3 +8,5 @@ export * from "./missoes.ts";
 export * from "./passos.ts";
 export * from "./metricas.ts";
 export * from "./barramento.ts";
+export * from "./economia.ts";
+export * from "./live.ts";

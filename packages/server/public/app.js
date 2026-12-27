@@ -113,6 +113,7 @@ async function render() {
   const daProposta = (/** @type {string} */ id) => ops.filter((o) => "propostaId" in o.acao && o.acao.propostaId === id).sort((a, b) => b.criadaEm - a.criadaEm)[0];
   const daAutorizacao = (/** @type {string} */ id) => ops.filter((o) => o.acao.tipo === "revogar" && o.acao.autorizacaoId === id).sort((a, b) => b.criadaEm - a.criadaEm)[0];
   avisoDeConexao(pendentes);
+  $("live-atalho").hidden = !painel.live;
   renderParada(ops);
 
   const lista = $("pedidos");

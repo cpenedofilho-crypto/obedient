@@ -12,6 +12,8 @@
 //   node --import tsx packages/server/src/cli.ts mcp conceder|retirar <servidor> <usuario>
 //   node --import tsx packages/server/src/cli.ts parada ver | ligar <motivo> | liberar   (parada geral: nenhum agente chama ferramenta)
 //   node --import tsx packages/server/src/cli.ts deploys conceder|retirar <usuario>   (M7: ver deploys na Vercel, só leitura)
+//   node --import tsx packages/server/src/cli.ts live orcamento|ver   (Live: abre o teto de US$ 1 do piloto, uma vez; mostra as chamadas)
+//   node --import tsx packages/server/src/cli.ts live conciliar <chamada> <valor em US$ da fatura>
 //
 // Variáveis:
 //   OBEDIENT_DATABASE_URL        conexão do SERVIDOR (papel de login membro de obedient_app/_operator/_auth)
@@ -46,6 +48,12 @@
 //   OBEDIENT_DEPLOYS_PROJETOS    [{"id":"recupera_os","nome":"Recupera OS","projeto":"prj_…",           } nenhuma
 //                                  "saude":"https://…/api/health"}]
 //   OBEDIENT_DEPLOYS_USUARIOS    quem pode receber a autoridade, ids separados por vírgula
+//   OBEDIENT_LIVE                "ligado" para a conversa por voz e câmera (live.ts). Sem ela, desligado. Exige as
+//                                três abaixo. Na produção do Railway vale US$ 5 por mês; com
+//                                OBEDIENT_AMBIENTE=homologacao, US$ 1 no total. Em outro lugar não liga
+//   OBEDIENT_LIVE_USUARIO        a única pessoa que pode iniciar chamada
+//   OBEDIENT_LIVE_ORGANIZACAO    a organização dela (separa o orçamento)
+//   OBEDIENT_LIVE_OPENAI_KEY     chave do projeto da OpenAI só do Live (uma por ambiente; segredo do ambiente; nunca no repositório)
 //   OBEDIENT_VERSAO              versão mostrada no /health (hex de 7 a 40; padrão: RAILWAY_GIT_COMMIT_SHA)
 //   OBEDIENT_OPERADOR            nome de quem roda os comandos de conceder (padrão "cli"); a trilha grava
 //                                o grant como concedido por "operador:<nome>", nunca como se fosse a pessoa
@@ -69,8 +77,9 @@ import { versaoDoAmbiente } from "./saude.ts";
 import { liberarParadaGeral, ligarParadaGeral, verParadaGeral } from "./parada.ts";
 import { Passkeys } from "./passkeys.ts";
 import { Cofre, Conexoes, lerChaves } from "@obedient/integrations";
-import { comoUsuario, motorNaTransacao } from "@obedient/store-postgres";
+import { PgLive, comoUsuario, motorNaTransacao } from "@obedient/store-postgres";
 import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, concederGrowthOs, concederMarketingGrowthOs, retirarCodigoGrowthOs, retirarComprasGrowthOs, configGrowthOsDoAmbiente, retirarGrowthOs, retirarMarketingGrowthOs } from "./growth-os.ts";
+import { TETO_PILOTO_MICROS, configLiveDoAmbiente, criarLive, modoDoAmbiente, tenantDoLive } from "./live.ts";
 import { concederDeploys, configDeploysDoAmbiente, retirarDeploys } from "./deploys.ts";
 import { type ServidorMcp, concederMcp, conexaoMcp, retirarMcp, servidoresMcpDoAmbiente, tokenDoAmbiente } from "./mcp-servidores.ts";
 import { ConexoesMcp, comOAuth } from "./mcp-oauth.ts";
@@ -226,6 +235,34 @@ async function main(argv: string[]) {
     console.log(acao === "conceder" ? `${usuario}: o agente pode VER os deploys de ${cfg.projetos.length} projeto(s) na Vercel por 30 dias, só leitura (aparece no app e pode ser tirado)` : `${usuario}: autoridade de ver deploys retirada`);
     return fechar();
   }
+  if (comando === "live") {
+    const [acao, chamada, valor] = resto;
+    // Não lê a chave da OpenAI: abrir orçamento e conciliar são contas do banco.
+    const usuario = env("OBEDIENT_LIVE_USUARIO");
+    const organizacao = env("OBEDIENT_LIVE_ORGANIZACAO");
+    if (!usuario || !organizacao) throw new Error("defina OBEDIENT_LIVE_USUARIO e OBEDIENT_LIVE_ORGANIZACAO");
+    const modo = modoDoAmbiente();
+    const tenant = tenantDoLive(organizacao, modo, systemClock.now());
+    const usd = (m: number | null) => (m === null ? "não informado" : `US$ ${(m / 1e6).toFixed(4)}`);
+    if (acao !== "orcamento" && acao !== "ver" && acao !== "conciliar") throw new Error("uso: live orcamento | live ver | live conciliar <chamada> <valor em US$ da fatura>");
+    if (acao === "conciliar" && (!chamada || !/^\d{1,3}(\.\d{1,6})?$/.test(valor ?? ""))) throw new Error("uso: live conciliar <chamada> <valor em US$ da fatura, ex.: 0.105>");
+    if (acao === "orcamento" && modo === "mensal") throw new Error("na produção o orçamento do mês abre sozinho; o comando é só do piloto");
+    const { db, fechar } = banco("OBEDIENT_DATABASE_URL");
+    await comoUsuario(db, usuario, async (tx) => {
+      const l = new PgLive(tx, usuario);
+      if (acao === "orcamento") {
+        await l.abrirOrcamento(tenant, TETO_PILOTO_MICROS);
+        console.log(`orçamento do piloto aberto: ${usd(TETO_PILOTO_MICROS)}, para sempre (não se renova nem aumenta)`);
+      } else if (acao === "conciliar") {
+        const c = await l.conciliar(chamada!, Math.round(Number(valor) * 1e6), operadorDaCli(), systemClock.now());
+        console.log(`${c.id}: conciliada. Estimado ${usd(c.estimadoMicros)}, confirmado pelo provedor ${usd(c.confirmadoMicros)}, faturado ${usd(c.faturadoMicros)}`);
+      }
+      const o = await l.lerOrcamento(tenant);
+      console.log(o ? `teto ${usd(o.limiteMicros)}, gasto ${usd(o.gastoMicros)}, livre ${usd(o.disponivelMicros)}` : "orçamento ainda não aberto");
+      if (acao === "ver") for (const c of await l.listar()) console.log(`${c.id} ${c.estado} (${c.motivo ?? "em andamento"}) ${c.despachadaEm.toISOString()} estimado ${usd(c.estimadoMicros)} confirmado ${usd(c.confirmadoMicros)} faturado ${usd(c.faturadoMicros)} uso ${JSON.stringify(c.uso)} medidas ${JSON.stringify(c.medidas)}`);
+    });
+    return fechar();
+  }
   if (comando === "servir") {
     const origin = env("OBEDIENT_ORIGIN");
     if (!origin) throw new Error("defina OBEDIENT_ORIGIN");
@@ -254,10 +291,26 @@ async function main(argv: string[]) {
     if (externos.fontes.length) console.log(`eventos externos ligados: ${externos.fontes.map((f) => f.fonte).join(", ")}`);
     // Os mesmos sistemas que o executor oferece, para o app avisar o vencimento e renovar (acessos.ts).
     const acessos = { mcp: servidoresMcp, growthOs: configGrowthOsDoAmbiente()?.usuarios ?? null, deploys: configDeploysDoAmbiente()?.usuarios ?? null };
-    servidorHttp(criarApi(db, { rpName: "OBEDIENT", rpId, origin, versao, acessos, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
+    // Piloto do Live: encerra antes de tudo o que um processo anterior tenha deixado aberto.
+    // Configuração incompleta não derruba o resto do app: o Live fica desligado e o motivo vai para o log.
+    let cfgLive: ReturnType<typeof configLiveDoAmbiente> = null;
+    try {
+      cfgLive = configLiveDoAmbiente();
+    } catch (e) {
+      console.error(`Live desligado: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const live = cfgLive ? criarLive(db, cfgLive, { exigirIdentificacao: true, clock: systemClock }, systemClock) : undefined;
+    console.log(live ? `Live ligado (${cfgLive?.modo === "mensal" ? "produção: US$ 5 por mês" : "piloto de homologação: US$ 1 no total"})` : "Live desligado");
+    if (live) {
+      if (await live.recuperar()) console.log("Live: uma chamada aberta por outro processo foi encerrada");
+      const sair = () => void live.encerrarTudo().finally(() => process.exit(0));
+      process.once("SIGTERM", sair);
+      process.once("SIGINT", sair);
+    }
+    servidorHttp(criarApi(db, { ...(live ? { live } : {}), rpName: "OBEDIENT", rpId, origin, versao, acessos, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) }), undefined, undefined, { live: !!live }).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
     return;
   }
-  throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");
+  throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | live orcamento|ver|conciliar | servir");
 }
 
 main(process.argv.slice(2)).catch((e) => {
