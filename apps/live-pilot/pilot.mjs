@@ -42,6 +42,7 @@ function finish(c,message) {
   clearTimeout(c.timer);
   clearTimeout(c.finalTimer);
   clearInterval(c.redraw);
+  clearTimeout(c.guardTimer);
   c.abort.abort();
   stopTracks(c.mic);
   stopTracks(c.share);
@@ -63,6 +64,7 @@ function close(c) {
   stopTracks(c.share);
   clearInterval(c.redraw);
   clearTimeout(c.timer);
+  clearTimeout(c.guardTimer);
   visual.textContent = 'Vídeo desligado.';
   status.textContent = 'Encerrando; áudio e vídeo já desligados.';
   controls();
@@ -104,6 +106,17 @@ function waitIce(peer,signal) {
     signal.addEventListener('abort',abort,{once:true});
     if (signal.aborted) abort(); else state();
   });
+}
+// The local client cooperates with the independent server deadline. Failure to
+// verify the sideband promptly stops capture; no second session is requested.
+async function watchControl(c) {
+  if (call !== c || c.closing) return;
+  try {
+    const response = await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(2000)});
+    const body = await response.json();
+    if (!response.ok || body.active!==true) throw Error('Controle indisponível.');
+    if (call===c&&!c.closing) c.guardTimer=setTimeout(()=>void watchControl(c),1000);
+  } catch { if (call===c&&!c.closing) close(c); }
 }
 async function begin() {
   if (call || !consent.checked || !supported) return;
@@ -161,6 +174,7 @@ async function begin() {
     if (!response.ok) throw new Error(body.erro ?? 'Falha de conexão.');
     if (call !== c || c.closing) return;
     await peer.setRemoteDescription({type:'answer',sdp:body.sdp});
+    void watchControl(c);
   } catch (e) {
     if (!c.closing) finish(c,e instanceof DOMException ? 'Não foi possível iniciar a mídia.' : e.message);
   }

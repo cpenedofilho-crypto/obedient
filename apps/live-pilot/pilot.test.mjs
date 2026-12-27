@@ -4,15 +4,18 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { createPilot, HOST, MODEL } from './server.mjs';
+import { FakeSocket } from './fake-sideband.mjs';
 
 const offer = {sdp:'v=0\r\ns=mock\r\n'};
 const answer = {session:{id:'live_mock'}, transport:{type:'webrtc',sdp:'v=0\r\ns=answer\r\n'}};
 async function running(t, options) {
-  const server = createPilot(options).listen(0, HOST);
+  const sockets=[];
+  const attach=()=>{ const socket=new FakeSocket(); sockets.push(socket); return socket; };
+  const server = createPilot({ledger:{reserve(){},receipt(){}},attach,...options}).listen(0, HOST);
   await once(server,'listening');
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => { sockets.forEach(socket=>socket.close()); return new Promise(resolve => server.close(resolve)); });
   const origin = 'http://' + HOST + ':' + server.address().port;
-  return {origin, call: (body = offer, from = origin) => fetch(origin + '/api/session',{
+  return {origin, sockets, call: (body = offer, from = origin) => fetch(origin + '/api/session',{
     method:'POST', headers:{'content-type':'application/json',origin:from}, body:JSON.stringify(body),
   })};
 }
@@ -74,4 +77,34 @@ test('does not forward a malformed provider response or provider details', async
   const bad = await call();
   assert.equal(bad.status,502);
   assert.doesNotMatch(await bad.text(),/secret|invalid"/);
+});
+
+test('missing or exhausted durable reservation prevents any provider call', async t => {
+  const rejected=()=>assert.fail('unexpected dispatch');
+  const {call:missing}=await running(t,{enabled:true,apiKey:'test',ledger:undefined,provider:rejected});
+  assert.equal((await missing()).status,503);
+  const {call:exhausted}=await running(t,{enabled:true,apiKey:'test',ledger:{reserve(){throw Error('locked');}},provider:rejected});
+  assert.equal((await exhausted()).status,429);
+});
+test('does not disclose SDP if sideband connection is unavailable', async t => {
+  let n=0;
+  const {call}=await running(t,{enabled:true,apiKey:'test',provider:async()=>{n++;return Response.json(answer,{status:201});},attach:()=>{throw Error('attach failure');}});
+  assert.equal((await call()).status,502);
+  assert.equal((await call()).status,429);
+  assert.equal(n,1);
+});
+
+test('status goes inactive when sideband disconnects', async t => {
+  const {origin,call,sockets}=await running(t,{enabled:true,apiKey:'test',provider:async()=>Response.json(answer,{status:201})});
+  const status=()=>fetch(origin+'/api/status').then(x=>x.json());
+  assert.deepEqual(await status(),{active:false});
+  assert.equal((await call()).status,201);
+  assert.deepEqual(await status(),{active:true});
+  sockets[0].close();
+  assert.deepEqual(await status(),{active:false});
+});
+test('blocks excessive provider answer and never opens a second attempt', async t => {
+  const {call}=await running(t,{enabled:true,apiKey:'test',provider:async()=>new Response('x'.repeat(300_000),{status:201})});
+  assert.equal((await call()).status,502);
+  assert.equal((await call()).status,429);
 });

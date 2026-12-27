@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { createPilot, HOST } from './server.mjs';
+import { FakeSocket } from './fake-sideband.mjs';
 
 test('mobile viewport: consent, demo capture, stopping video, and ending a call', async t => {
   const browser = await chromium.launch({
@@ -55,7 +56,9 @@ test('mobile viewport: consent, demo capture, stopping video, and ending a call'
   const errors = [];
   page.on('pageerror',err=>errors.push(err.message));
   let requests = 0;
-  const server = createPilot({enabled:true,apiKey:'mock',provider:async () => {
+  const socket=new FakeSocket();
+  t.after(()=>socket.close());
+  const server = createPilot({enabled:true,apiKey:'mock',ledger:{reserve(){},receipt(){}},attach:()=>socket,provider:async () => {
     requests++;
     return Response.json({
       session:{id:'live_mock'},transport:{type:'webrtc',sdp:'v=0\r\ns=sim-answer\r\n'},
