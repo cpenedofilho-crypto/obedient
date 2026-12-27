@@ -18,6 +18,8 @@ export interface ChamadaLive {
   estado: EstadoLive;
   motivo: string | null;
   providerSessionId: string | null;
+  /** Até quando o provedor manteria a sessão aberta, se ele disse. */
+  providerExpiraEm: Date | null;
   despachadaEm: Date;
   terminadaEm: Date | null;
   cameraUsada: boolean;
@@ -39,6 +41,7 @@ interface Linha {
   estado: EstadoLive;
   motivo: string | null;
   provider_session_id: string | null;
+  provider_expira_em: string | Date | null;
   despachada_em: string | Date;
   terminada_em: string | Date | null;
   camera_usada: boolean;
@@ -62,6 +65,7 @@ const paraChamada = (r: Linha): ChamadaLive => ({
   estado: r.estado,
   motivo: r.motivo,
   providerSessionId: r.provider_session_id,
+  providerExpiraEm: data(r.provider_expira_em),
   despachadaEm: new Date(r.despachada_em),
   terminadaEm: data(r.terminada_em),
   cameraUsada: r.camera_usada,
@@ -116,6 +120,11 @@ export class PgLive {
     return this.orcamento.configure(tenant, limiteMicros);
   }
 
+  /** Abre o orçamento se ainda não existir. O que já existe fica como está: o teto não muda nem volta a encher. */
+  async garantirOrcamento(tenant: string, limiteMicros: number): Promise<void> {
+    await this.tx.query("insert into obedient.economy_budgets (user_id, tenant_id, limit_micros) values ($1, $2, $3) on conflict do nothing", [this.userId, tenant, limiteMicros]);
+  }
+
   /** Reserva e registro da chamada, antes de qualquer pedido ao provedor. */
   async despachar(c: { id: string; tenant: string; grantId: string; proposalId: string; modelo: string; reservaMicros: number; em: Date }): Promise<void> {
     await this.orcamento.reserve(c.tenant, c.id, c.reservaMicros);
@@ -162,6 +171,16 @@ export class PgLive {
   /** Não dá para saber quanto custou: a reserva inteira fica presa e nada novo começa até conciliar. */
   async deixarIncerta(id: string, motivo: string, em: Date, estimadoMicros: number): Promise<void> {
     await this.uma("update obedient.live_sessions set estado = 'incerta', motivo = $3, terminada_em = $4, estimado_micros = $5 where user_id = $1 and id = $2 and estado in ('despachada', 'ativa') returning id", [this.userId, id, motivo, em, estimadoMicros]);
+  }
+
+  /** O provedor confirmou o uso DEPOIS de a chamada ficar incerta: a reserva vira gasto e outra pode começar. */
+  async confirmarDepois(id: string, f: { em: Date; confirmadoMicros: number; uso: Record<string, number> }): Promise<void> {
+    const c = await this.uma(
+      `update obedient.live_sessions set estado = 'encerrada', terminada_em = $3, confirmado_micros = $4, uso = $5::jsonb, provider_session_id = null
+        where user_id = $1 and id = $2 and estado = 'incerta' returning tenant_id`,
+      [this.userId, id, f.em, f.confirmadoMicros, JSON.stringify(f.uso)],
+    );
+    await this.orcamento.settle(c.tenant_id, id, f.confirmadoMicros);
   }
 
   /**
