@@ -16,6 +16,7 @@ import { setTimeout as esperar } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { type Database, PgLive, comoUsuario, fromPgPool, migrate } from "@obedient/store-postgres";
+import { MODELO_LIVE } from "./live-controle.ts";
 import { TETO_PILOTO_MICROS, tenantDoLive } from "./live.ts";
 
 type Ambiente = Record<string, string | undefined>;
@@ -51,6 +52,27 @@ export function ambienteDoServidor(env: Ambiente): Ambiente {
   return { ...resto, OBEDIENT_DATABASE_URL: urlDoServidor(dono), OBEDIENT_ORIGIN: `https://${env.RAILWAY_PUBLIC_DOMAIN}`, ...(env.OBEDIENT_LIVE_OPENAI_KEY?.trim() ? { OBEDIENT_LIVE: "ligado" } : {}) };
 }
 
+/**
+ * A chave vale e o projeto enxerga o modelo? Consulta o cadastro do modelo (GET /v1/models/{modelo}), que
+ * não cria sessão nem consome. Só o status sai daqui: a mensagem de erro do provedor pode trazer parte da chave.
+ */
+export async function conferirChave(chave: string | undefined, base = "https://api.openai.com"): Promise<string> {
+  if (!chave?.trim()) return "chave da OpenAI: ausente, Live desligado";
+  let status: number;
+  try {
+    const r = await fetch(`${base}/v1/models/${MODELO_LIVE}`, { headers: { authorization: `Bearer ${chave.trim()}` }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+    status = r.status;
+    await r.body?.cancel();
+  } catch {
+    return "chave da OpenAI: sem resposta do provedor, não deu para conferir";
+  }
+  if (status === 200) return `chave da OpenAI: aceita, e o projeto enxerga o ${MODELO_LIVE}`;
+  if (status === 401) return "chave da OpenAI: RECUSADA (401)";
+  if (status === 403) return "chave da OpenAI: sem permissão para consultar modelos (403), não deu para conferir o acesso";
+  if (status === 404) return `chave da OpenAI: aceita, mas o projeto NÃO enxerga o ${MODELO_LIVE} (404)`;
+  return `chave da OpenAI: resposta ${status}, não deu para conferir`;
+}
+
 /** Pode rodar a cada deploy: o que já existe fica como está, e o orçamento nunca se renova. */
 export async function preparar(db: Database, dono: URL, env: Ambiente): Promise<string[]> {
   const usuario = env.OBEDIENT_LIVE_USUARIO?.trim();
@@ -64,7 +86,8 @@ export async function preparar(db: Database, dono: URL, env: Ambiente): Promise<
   const tenant = tenantDoLive(organizacao);
   await comoUsuario(db, usuario, async (tx) => {
     const l = new PgLive(tx, usuario);
-    if (await l.lerOrcamento(tenant)) return void feito.push("orçamento: já existia");
+    const o = await l.lerOrcamento(tenant);
+    if (o) return void feito.push(`orçamento: já existia, US$ ${(o.disponivelMicros / 1e6).toFixed(4)} livre de US$ ${(o.limiteMicros / 1e6).toFixed(4)}; chamadas registradas: ${(await l.listar()).length}`);
     await l.abrirOrcamento(tenant, TETO_PILOTO_MICROS);
     feito.push("orçamento: aberto em US$ 1");
   });
@@ -106,6 +129,8 @@ async function main(comando: string | undefined) {
       }
     }
     for (const l of await preparar(fromPgPool(pool), dono, process.env)) console.log(l);
+    // Só informa: uma dúvida aqui não derruba o deploy, e nada é tentado de novo.
+    console.log(await conferirChave(process.env.OBEDIENT_LIVE_OPENAI_KEY));
   } finally {
     await pool.end();
   }
