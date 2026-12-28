@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ManualClock } from "@obedient/core";
-import { comoOperador, comoUsuario, memoriaNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
+import { Sessoes, comoOperador, comoUsuario, memoriaNaTransacao, motorNaTransacao } from "@obedient/store-postgres";
 import { bancoDeTeste, type BancoDeTeste } from "../../store-postgres/src/banco-de-teste.ts";
 import { AutenticadorDeTeste } from "./autenticador-de-teste.ts";
 import { COOKIE, criarApi, lerCookie, type Pedido } from "./api.ts";
@@ -420,6 +420,57 @@ describe("limite de taxa", () => {
     await apiL(post("/api/acoes", { opId: opId(), tipo: "liberar" }, token));
     clock.advance(H + 1000);
     assert.equal((await pedir()).status, 200, "passada a janela, pede de novo");
+  });
+
+  it("limite por sessão e conta atravessa IPs, sessões e rotas; sair e parar não esperam", async () => {
+    const apiL = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN, limites: {
+      acoes: { maximo: 3, janelaMs: 60_000 }, sessao: { maximo: 2, janelaMs: 60_000 },
+    } }, clock);
+    const u = usuario("limites");
+    const { token: a } = await cadastrar(u);
+    const { token: b } = await new Sessoes(banco.db, clock).emitir(u);
+    const { token: c } = await cadastrar(usuario("outra"));
+    const acao = (token: string, ip: string) => apiL(post("/api/acoes", { opId: opId(), tipo: "criar_missao", objetivo: "Resumo" }, token, { "x-forwarded-for": ip }));
+    assert.equal((await acao(a, "192.0.2.1")).status, 200);
+    assert.equal((await apiL(post("/api/conexoes/iniciar", { integracao: "nao-configurada" }, a))).status, 400);
+    assert.equal((await acao(a, "192.0.2.2")).status, 429);
+    assert.equal((await acao(b, "192.0.2.3")).status, 200);
+    assert.equal((await acao(b, "192.0.2.4")).status, 429);
+    assert.equal((await acao(c, "192.0.2.4")).status, 200);
+    assert.equal((await apiL(post("/api/acoes", { opId: opId(), tipo: "parar" }, a))).status, 200);
+    assert.equal((await apiL(post("/api/sair", {}, b))).status, 200);
+    assert.equal((await acao(b, "192.0.2.5")).status, 401);
+  });
+
+  it("reautenticação tem limite próprio por conta e sessão, sem depender do IP", async () => {
+    const apiL = criarApi(banco.db, { rpName: "OBEDIENT", rpId: RP_ID, origin: ORIGIN, limites: {
+      reautenticacao: { maximo: 3, janelaMs: 60_000 }, reautenticacaoSessao: { maximo: 2, janelaMs: 60_000 },
+    } }, clock);
+    const u = usuario("reauth-limit");
+    const { token: a } = await cadastrar(u);
+    const { token: b } = await new Sessoes(banco.db, clock).emitir(u);
+    const opcoes = (token: string, ip: string) => apiL(post("/api/reautenticar/opcoes", {}, token, { "x-forwarded-for": ip }));
+    assert.equal((await opcoes(a, "192.0.2.1")).status, 200);
+    assert.equal((await opcoes(a, "192.0.2.2")).status, 200);
+    assert.equal((await opcoes(a, "192.0.2.3")).status, 429);
+    assert.equal((await opcoes(b, "192.0.2.4")).status, 200);
+    assert.equal((await opcoes(b, "192.0.2.5")).status, 429);
+    assert.equal((await apiL(post("/api/acoes", { opId: opId(), tipo: "parar" }, a))).status, 200);
+  });
+
+  it("desafio de reautenticação não eleva outra sessão da mesma conta", async () => {
+    const u = usuario("reauth-session");
+    const { aut, token: a } = await cadastrar(u);
+    const { token: b } = await new Sessoes(banco.db, clock).emitir(u);
+    clock.advance(5 * 60_000 + 1000);
+    const o = corpo<{ challenge: string }>(await api(post("/api/reautenticar/opcoes", {}, a)));
+    const resposta = aut.entrar(o);
+    assert.equal((await api(post("/api/reautenticar", { resposta }, b))).status, 401);
+    assert.equal(corpo(await api(get("/api/painel", b))).reautenticado, false);
+    assert.equal((await api(post("/api/reautenticar", { resposta }, a))).status, 200);
+    assert.equal(corpo(await api(get("/api/painel", a))).reautenticado, true);
+    assert.equal(corpo(await api(get("/api/painel", b))).reautenticado, false);
+    assert.equal((await api(post("/api/reautenticar", { resposta }, a))).status, 401);
   });
 
   it("entrada e convite: limite global, o mesmo para todos", async () => {

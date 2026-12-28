@@ -14,7 +14,7 @@ aperta parar. O servidor (`@obedient/server`) é o caminho entre o app e o Ethic
 
 - **O que é conferido:**
   - verificação do usuário no aparelho (biometria ou PIN do aparelho) é obrigatória;
-  - cada desafio serve uma vez, para um propósito e, quando houver, para um usuário, e vence em 5 minutos;
+  - cada desafio serve uma vez, para um propósito e, quando houver, para um usuário, e vence em 5 minutos; a reautenticação vincula o desafio também à sessão que o iniciou;
   - a origem e o domínio da passkey são conferidos, então página falsa não serve;
   - contador que não avança é recusado, por indicar passkey copiada.
 - **Quem confere:** a criptografia é da `@simplewebauthn/server` (MIT). A trava do contador existe
@@ -41,6 +41,7 @@ aperta parar. O servidor (`@obedient/server`) é o caminho entre o app e o Ethic
 
 Com o cookie SameSite=Strict, isso fecha CSRF. O usuário de tudo vem da sessão, e todo acesso a
 dado roda dentro de `comoUsuario()`, sob RLS. Erro interno não vaza detalhe para o aparelho.
+Mutações autenticadas têm cotas por conta e sessão e a reautenticação usa cotas próprias; não se usa IP informado pelo cliente. Ações que retiram autoridade e encerramento da sessão não são limitados. Ver [Defense Factory](defense-factory.md) para limites operacionais.
 
 **Cabeçalhos.** Todo arquivo sai com:
 

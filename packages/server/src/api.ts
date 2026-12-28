@@ -12,7 +12,7 @@
 //   • tudo o que toca dado do usuário roda em comoUsuario(): a RLS é a segunda barreira.
 
 import { type Clock, ObedientError, systemClock } from "@obedient/core";
-import { type Database, type OpcoesMotor, Sessoes, comoUsuario, contestacoes, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
+import { type Database, type OpcoesMotor, Sessoes, comoUsuario, hashDoToken, contestacoes, lerIdentificacao, motorNaTransacao } from "@obedient/store-postgres";
 import { contexto } from "./contexto.ts";
 import { type ClienteOAuth, type Cofre, Conexoes, INTEGRACOES, STATE_TTL_MS, concederAoConectar } from "@obedient/integrations";
 import { CONSTITUTION_VERSION } from "@obedient/ethics-engine";
@@ -105,6 +105,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
   /** Os sistemas deste servidor para a pessoa: os que ela conecta no app e os liberados pelo operador. */
   const sistemasDe = (userId: string) => sistemasDaPessoa({ ...cfg.acessos, google: !!conexoes, mcp: cfg.acessos?.mcp ?? cfg.mcp?.servidores ?? [] }, userId);
   const limite = new LimiteDeTaxa(clock);
+  // Chaves autenticadas ficam separadas da capacidade das rotas anônimas.
+  const limiteAutenticado = new LimiteDeTaxa(clock);
   const limites: Limites = { ...LIMITES_PADRAO, ...cfg.limites };
   const ROTAS_DE_ENTRADA = new Set(["/api/convite/opcoes", "/api/convite/concluir", "/api/entrar/opcoes", "/api/entrar"]);
   // O servidor exige a identificação nas mensagens em nome da pessoa (Art. 5º).
@@ -221,11 +223,21 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
     const atual = await sessaoDo(p);
     if (!atual) return erro(401, "sessao", "entre de novo com a sua passkey");
     const { s, token } = atual;
+    // O identificador da pessoa vem do banco; a sessão vem do cookie já validado. IP e headers
+    // de encaminhamento não participam. Trocar de sessão nunca renova a cota da conta.
+    const limitarAutenticado = (grupo: "acoes" | "reautenticacao"): Resposta | null => {
+      const regraConta = limites[grupo];
+      const regraSessao = grupo === "acoes" ? limites.sessao : limites.reautenticacaoSessao;
+      const porSessao = limiteAutenticado.tentar(`${grupo}:sessao:${hashDoToken(token)}`, regraSessao);
+      if (!porSessao.ok) return devagar(porSessao.tentarEmS);
+      const porConta = limiteAutenticado.tentar(`${grupo}:conta:${s.userId}`, regraConta);
+      return porConta.ok ? null : devagar(porConta.tentarEmS);
+    };
 
     if (p.method === "POST" && caminho === ROTA_DEFESA) {
       if (!defesa) return erro(404, "rota", "não existe");
-      const l = limite.tentar(`defesa:${s.userId}`, limites.acoes);
-      if (!l.ok) return devagar(l.tentarEmS);
+      const bloqueio = limitarAutenticado("acoes");
+      if (bloqueio) return bloqueio;
       const input = comCorpo(p);
       const r = await comoUsuario(db, s.userId, (tx) =>
         triarDefesa(contexto(tx, opcoesMotor, clock).motor, s.userId, defesa, input));
@@ -237,8 +249,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
 
     if (p.method === "POST" && caminho === "/api/whatsapp/numbers") {
       if (!cfg.whatsappOnboarding) return erro(404, "rota", "não existe");
-      const l = limite.tentar(`whatsapp:${s.userId}`, limites.acoes);
-      if (!l.ok) return devagar(l.tentarEmS);
+      const bloqueio = limitarAutenticado("acoes");
+      if (bloqueio) return bloqueio;
       const input = comCorpo(p);
       if (!input || typeof input !== "object" || Array.isArray(input)) return erro(400, "cadastro", "dados inválidos");
       const { tenantId, wabaId, phoneId } = input as Record<string, unknown>;
@@ -281,10 +293,10 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
       if (Array.isArray(acao)) return erro(400, "acao", acao.join("; "));
       // O que só tira poder do agente (parar, revogar, apagar…) nunca espera limite.
       if (!ACOES_SEM_LIMITE.has(acao.tipo)) {
-        const geral = limite.tentar(`acoes:${s.userId}`, limites.acoes);
-        if (!geral.ok) return devagar(geral.tentarEmS);
+        const bloqueio = limitarAutenticado("acoes");
+        if (bloqueio) return bloqueio;
         if (ACOES_QUE_GASTAM.has(acao.tipo)) {
-          const gasto = limite.tentar(`missoes:${s.userId}`, limites.missoes);
+          const gasto = limiteAutenticado.tentar(`missoes:${s.userId}`, limites.missoes);
           if (!gasto.ok) return devagar(gasto.tentarEmS);
         }
       }
@@ -306,6 +318,8 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
 
     // A pessoa aperta "Conectar": o app vai para a URL do Google; o nonce fica num cookie Lax deste navegador.
     if (p.method === "POST" && caminho === "/api/conexoes/iniciar") {
+      const bloqueio = limitarAutenticado("acoes");
+      if (bloqueio) return bloqueio;
       const { integracao: id } = comCorpo(p) as { integracao?: string };
       if (cfg.mcp && typeof id === "string" && idsMcp.includes(id)) {
         const { url, nonce } = await cfg.mcp.conexoes.iniciar(s.userId, id);
@@ -317,8 +331,14 @@ export function criarApi(db: Database, cfg: ConfigApi, clock: Clock = systemCloc
       return json(200, { url }, { "set-cookie": `${COOKIE_OAUTH}=${nonce}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${STATE_TTL_MS / 1000}` });
     }
 
-    if (p.method === "POST" && caminho === "/api/reautenticar/opcoes") return json(200, await passkeys.opcoesDeReautenticacao(s.userId));
+    if (p.method === "POST" && caminho === "/api/reautenticar/opcoes") {
+      const bloqueio = limitarAutenticado("reautenticacao");
+      if (bloqueio) return bloqueio;
+      return json(200, await passkeys.opcoesDeReautenticacao(s.userId, token));
+    }
     if (p.method === "POST" && caminho === "/api/reautenticar") {
+      const bloqueio = limitarAutenticado("reautenticacao");
+      if (bloqueio) return bloqueio;
       const { resposta } = comCorpo(p) as { resposta?: never };
       await passkeys.reautenticar(token, s.userId, resposta as never);
       return json(200, { reautenticado: true });
