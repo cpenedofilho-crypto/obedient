@@ -70,6 +70,7 @@ import { liberarParadaGeral, ligarParadaGeral, verParadaGeral } from "./parada.t
 import { Passkeys } from "./passkeys.ts";
 import { Cofre, Conexoes, lerChaves } from "@obedient/integrations";
 import { comoUsuario, motorNaTransacao } from "@obedient/store-postgres";
+import { verificarConfiguracaoDoAgente } from "./configuracao-operador.ts";
 import { clienteGrowthOs, concederCodigoGrowthOs, concederComprasGrowthOs, concederGrowthOs, concederMarketingGrowthOs, retirarCodigoGrowthOs, retirarComprasGrowthOs, configGrowthOsDoAmbiente, retirarGrowthOs, retirarMarketingGrowthOs } from "./growth-os.ts";
 import { concederDeploys, configDeploysDoAmbiente, retirarDeploys } from "./deploys.ts";
 import { type ServidorMcp, concederMcp, conexaoMcp, retirarMcp, servidoresMcpDoAmbiente, tokenDoAmbiente } from "./mcp-servidores.ts";
@@ -140,6 +141,13 @@ function banco(variavel: string) {
 
 async function main(argv: string[]) {
   const [comando, ...resto] = argv;
+  if (comando === "configuracao") {
+    if (resto[0] !== "verificar" || resto.length !== 1) throw new Error("uso: configuracao verificar");
+    const relatorio = verificarConfiguracaoDoAgente();
+    console.log(JSON.stringify(relatorio, null, 2));
+    if (!relatorio.ok) process.exitCode = 1;
+    return;
+  }
   if (comando === "migrar") {
     const { db, fechar } = banco("OBEDIENT_OWNER_DATABASE_URL");
     const feitas = await migrate(db);
@@ -257,7 +265,7 @@ async function main(argv: string[]) {
     servidorHttp(criarApi(db, { rpName: "OBEDIENT", rpId, origin, versao, acessos, ...(tokenMetricas ? { tokenMetricas } : {}), ...(externos.fontes.length ? { eventosExternos: externos.fontes } : {}), ...(google ? { google } : {}), ...(conexoesMcp ? { mcp: { conexoes: conexoesMcp, servidores: servidoresMcp } } : {}) })).listen(porta, () => console.log(`OBEDIENT em ${origin} (porta ${porta})`));
     return;
   }
-  throw new Error("comandos: migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");
+  throw new Error("comandos: configuracao verificar | migrar | convite <usuario> | chave | growth-os conceder|retirar <usuario> | mcp conceder|retirar <servidor> <usuario> | deploys conceder|retirar <usuario> | parada ver|ligar <motivo>|liberar | servir");
 }
 
 main(process.argv.slice(2)).catch((e) => {

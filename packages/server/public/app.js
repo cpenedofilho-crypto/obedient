@@ -207,24 +207,40 @@ function lerVoltaDoGoogle() {
   aviso.hidden = false;
   aviso.textContent = status === "ok" ? "Conectado." : `Não conectou: ${q.get("motivo") ?? "tente de novo"}.`;
   aviso.className = status === "ok" ? "estado bom" : "erro";
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", "/#configuracoes");
+  dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+/** @param {string} objetivo @param {Node[]} filhos @param {boolean} [erro] */
+function turnoConversa(objetivo, filhos, erro = false) {
+  return el("li", { classe: "turno-conversa" }, [
+    el("div", { classe: "mensagem-pessoa" }, [
+      el("span", { classe: "visualmente-oculto", texto: "Você" }),
+      el("p", { classe: "mensagem-texto", texto: objetivo }),
+    ]),
+    el("div", { classe: `mensagem-agente${erro ? " mensagem-impedida" : ""}` }, [
+      el("p", { classe: "mensagem-rotulo", texto: "OBEDIENT" }),
+      ...filhos,
+    ]),
+  ]);
 }
 
 /** @param {Op[]} ops */
 function renderMissoes(ops) {
   const pendentes = ops.filter((o) => o.estado === "pendente");
-  const novas = pendentes.filter((o) => o.acao.tipo === "criar_missao").map((o) => /** @type {any} */ (o.acao));
+  const novas = ops.filter((o) => o.acao.tipo === "criar_missao" && (o.estado === "pendente" || o.estado === "recusada")).sort((a, b) => a.criadaEm - b.criadaEm);
   const mexendo = new Set(pendentes.filter((o) => ["cancelar_missao", "tentar_de_novo", "aprovar_plano", "recusar_plano"].includes(o.acao.tipo)).map((o) => /** @type {any} */ (o.acao).missaoId));
   /** @type {Node[]} */
-  const itens = novas.map((a) => el("li", { classe: "autorizacao" }, [el("p", { texto: a.objetivo }), el("p", { classe: "estado", texto: "Pedido. Enviando…" })]));
-  for (const m of painel.missoes) {
+  const itens = [];
+  for (const m of [...painel.missoes].sort((a, b) => new Date(a.criadaEm).getTime() - new Date(b.criadaEm).getTime())) {
     /** @type {Node[]} */
-    const filhos = [el("p", { texto: m.objetivo }), el("p", { classe: "meta", texto: `${m.situacao} · gastou ${m.custo} de ${m.teto}` })];
+    const filhos = [el("p", { classe: "resposta-situacao", texto: m.situacao })];
+    const detalhes = [el("p", { classe: "meta", texto: `Gastou ${m.custo} de ${m.teto}` })];
     const limites = [];
     if (m.ferramentas) limites.push(`só pode usar: ${m.ferramentas.map((/** @type {string} */ f) => f.replace(/\/\*$/, "")).join(", ")}`);
     if (m.ambientes) limites.push(`só em: ${m.ambientes.map((/** @type {string} */ a) => ({ producao: "produção", homologacao: "homologação", teste: "teste" })[a] ?? a).join(", ")}`);
     if (m.prazoFinalEm) limites.push(`até ${new Date(m.prazoFinalEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`);
-    if (limites.length) filhos.push(el("p", { classe: "meta", texto: limites.join(" · ") }));
+    if (limites.length) detalhes.push(el("p", { classe: "meta", texto: limites.join(" · ") }));
     if (m.impedimento) filhos.push(el("p", { classe: "impedimento", texto: m.impedimento }));
     // Plano (M5): o texto das tarefas é do planejador; vai como texto, nunca como HTML.
     if (m.plano) {
@@ -238,8 +254,16 @@ function renderMissoes(ops) {
         ),
       );
     }
-    if (m.verificacao) filhos.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
-    if (m.desfecho) filhos.push(el("p", { classe: m.desfecho.tipo === "feito" ? "estado bom" : "estado", texto: m.desfecho.explicacao }));
+    if (m.desfecho) filhos.push(el("p", { classe: "estado", texto: m.desfecho.explicacao }));
+    if (m.verificacao) {
+      const semCriterio = m.verificacao.resumo.startsWith("Sem critério de conclusão:");
+      filhos.push(el("p", { classe: "meta verificacao", texto: semCriterio ? "Resultado não verificado" : m.verificacao.resumo }));
+      if (semCriterio) detalhes.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
+    }
+    const detalhesAbertos = Array.from($("missoes").querySelectorAll("details[data-missao]")).some(d => d.getAttribute("data-missao") === m.id && d.hasAttribute("open"));
+    filhos.push(el("details", { classe: "detalhes-missao", atributos: { "data-missao": m.id, ...(detalhesAbertos ? { open: "" } : {}) } }, [
+      el("summary", { texto: `Detalhes · ${m.custo}` }), ...detalhes
+    ]));
     if (mexendo.has(m.id)) filhos.push(el("p", { classe: "estado", texto: "Enviando…" }));
     else if (!["completed", "failed", "cancelled"].includes(m.estado)) {
       /** @type {Node[]} */
@@ -262,9 +286,20 @@ function renderMissoes(ops) {
     }
     const recusa = ops.filter((o) => o.estado === "recusada" && "missaoId" in o.acao && /** @type {any} */ (o.acao).missaoId === m.id).sort((a, b) => b.criadaEm - a.criadaEm)[0];
     if (recusa?.resultado && !recusa.resultado.ok) filhos.push(el("p", { classe: "erro", texto: recusa.resultado.mensagem, atributos: { role: "alert" } }));
-    itens.push(el("li", { classe: `autorizacao${m.estado === "blocked" ? " sensivel" : ""}` }, filhos));
+    itens.push(turnoConversa(m.objetivo, filhos, m.estado === "blocked" || m.estado === "failed"));
   }
+  for (const op of novas) {
+    if (op.acao.tipo !== "criar_missao") continue;
+    const falha = op.estado === "recusada";
+    const mensagem = falha && op.resultado && !op.resultado.ok ? op.resultado.mensagem : "Pedido. Enviando…";
+    itens.push(turnoConversa(op.acao.objetivo, [el("p", { classe: falha ? "erro" : "resposta-situacao", texto: mensagem })], falha));
+  }
+  const scroll = $("conversa-scroll");
+  const pertoDoFim = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120;
+  $("conversa-vazia").hidden = itens.length > 0;
   $("missoes").replaceChildren(...itens);
+  if (pertoDoFim) scroll.scrollTop = scroll.scrollHeight;
+
 
   // Gasto do mês (D21): o teto vale para todas as missões juntas.
   const g = painel.gastoDoMes;
@@ -424,7 +459,10 @@ function renderParada(/** @type {Op[]} */ ops) {
   } else {
     const ligados = (painel.conexoes ?? []).filter((/** @type {any} */ c) => c.conectada).map((/** @type {any} */ c) => c.nome);
     const efeito = ligados.length ? `Pedidos esperando são cancelados e ele perde a conexão com ${ligados.join(", ")}; para voltar, você conecta de novo.` : "Pedidos esperando são cancelados.";
-    conteudo = [botao("Parar o agente agora", () => agir({ tipo: "parar" }), "botao parar"), el("p", { classe: "ajuda", texto: `Um toque para tudo. ${efeito}` })];
+    const parar = botao("Parar", () => agir({ tipo: "parar" }), "botao parar", "Parar o agente agora");
+    parar.title = `Parar o agente agora. ${efeito}`;
+    parar.setAttribute("aria-describedby", "parada-efeito");
+    conteudo = [parar, el("p", { classe: "visualmente-oculto", texto: efeito, atributos: { id: "parada-efeito" } })];
     if (pendente === "liberar") conteudo.unshift(el("p", { texto: "Liberação enviando…" }));
     caixa.className = "parada";
   }
@@ -598,6 +636,8 @@ async function sair() {
   await enviarJson("/api/sair").catch(() => {});
   await copiaDoPainel.apagar().catch(() => {});
   painel = null;
+  history.replaceState(null, "", "/#conversa");
+  dispatchEvent(new HashChangeEvent("hashchange"));
   mostrarEntrada();
 }
 
@@ -622,6 +662,7 @@ $("f-missao").addEventListener("submit", (ev) => {
   const conferir = usar && /** @type {HTMLInputElement} */ ($("m-conferir")).checked;
   const planejar = /** @type {HTMLInputElement} */ ($("m-planejar")).checked;
   campo.value = "";
+  $("conversa-scroll").scrollTop = $("conversa-scroll").scrollHeight;
   void agir({
     tipo: "criar_missao",
     objetivo,
