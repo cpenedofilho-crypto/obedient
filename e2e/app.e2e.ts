@@ -93,6 +93,8 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.getByText("Tenho um convite").click();
     await p.getByLabel("Código do convite").fill(dev.convite);
     await p.getByRole("button", { name: "Cadastrar este aparelho" }).click();
+    await p.locator("#f-missao").waitFor();
+    await p.getByRole("link", { name: "2 decisões pendentes" }).click();
     await p.getByRole("heading", { name: "Esperando você" }).waitFor();
     assert.equal(await p.locator("#pedidos > li").count(), 2);
     // Motivo em português, não o texto do motor de políticas.
@@ -113,26 +115,24 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     assert.deepEqual(pequenos, []);
   });
 
-  it("nova missão: teto visível, opções anunciadas e sem recorte em telas pequenas e grandes", async () => {
+  it("conversa: campo único, configuração fora da tela, controles sem recortes em todos tamanhos", async () => {
+    await p.getByRole("link", { name: "Voltar à conversa" }).click();
     const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
     if (screenshots) mkdirSync(screenshots, { recursive: true });
     for (const width of [320, 390, 768, 1280]) {
       await p.setViewportSize({ width, height: 844 });
-      assert.equal(await p.getByLabel("Gastar no máximo").isVisible(), true);
-      assert.equal(await p.locator(".obedient-quick a[href='#m-objetivo']").getAttribute("aria-current"), "location");
-      assert.equal(await p.locator(".compositor-cabecalho").isVisible(), true);
-      const nav = p.getByRole("navigation", { name: "Ações rápidas" });
-      assert.equal(await nav.getByRole("link", { name: "Sistemas", exact: true }).isVisible(), width >= 1000);
-      assert.equal(await p.getByRole("button", { name: "Parar o agente agora" }).isVisible(), true);
+      await p.locator("#f-missao").waitFor();
+      assert.equal(await p.locator("#configuracoes-view").isVisible(), false);
+      assert.equal(await p.locator("#decisoes-view").isVisible(), false);
+      assert.equal(await p.getByLabel("Gastar no máximo").isVisible(), false);
+      assert.equal(await p.getByRole("heading", { name: "Sistemas integrados" }).isVisible(), false);
+      assert.equal(await p.locator("#f-missao textarea").count(), 1);
+      assert.equal(await p.getByText("Limite por missão: R$ 15,00").isVisible(), true);
+      assert.equal(await p.getByRole("link", {name:"2 decisões pendentes"}).isVisible(), true);
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
       assert.deepEqual(await axe(p), [], `axe a ${width}px`);
-      await p.evaluate(() => window.scrollTo(0, 0));
-      if (width >= 1000) {
-        const [rail, hero, composer] = await Promise.all([nav.boundingBox(), p.locator(".mc-saudacao").boundingBox(), p.locator(".compositor").boundingBox()]);
-        assert.ok(rail && hero && composer && rail.x + rail.width <= hero.x && rail.x + rail.width <= composer.x, "trilho desktop em coluna própria, sem cobrir a interface");
-      }
       for (const name of ["Parar o agente agora", "Pedir ao agente"]) {
-        const button = p.getByRole("button", { name });
+        const button = p.getByRole("button", { name, exact: true });
         const rect = await button.boundingBox();
         assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 844, `${name} cabe na primeira tela a ${width}px`);
         assert.equal(await button.evaluate((el) => {
@@ -144,6 +144,8 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
       if (screenshots) await p.screenshot({ path: `${screenshots}/painel-${width}.png`, fullPage: false });
     }
     await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("link", { name: "Configurações" }).click();
+    await p.getByLabel("Gastar no máximo").selectOption("500");
     await p.getByText("Opções da missão", { exact: false }).first().click();
     await p.getByLabel("Até quando").selectOption("7");
     await p.getByLabel("Planejar antes e me mostrar o plano").check();
@@ -153,36 +155,21 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.getByLabel("Planejar antes e me mostrar o plano").uncheck();
     await p.locator(".opcoes-missao summary").click();
     assert.equal(await p.getByLabel("Até quando").isVisible(), false);
-  });
-
-  it("início e menu de vidro: sem violação, toque de 48 px, Esc fecha e devolve o foco", async () => {
-    const pequenosVisiveis = () =>
-      p.locator("button, summary, input, .trilho-item, .menu-links a, .mc-icone").evaluateAll((els) =>
-        els
-          .filter((e) => (e as HTMLElement).offsetParent !== null)
-          .map((e) => ({ t: (e.textContent || e.getAttribute("aria-label") || e.id).trim(), ...e.getBoundingClientRect().toJSON() }))
-          .filter((r) => r.height < 44 || r.width < 44)
-          .map((r) => `${r.t} ${Math.round(r.width)}×${Math.round(r.height)}`),
-      );
-    await p.evaluate(() => (location.hash = "inicio-obedient"));
-    await p.getByRole("navigation", { name: "Atalhos do OBEDIENT" }).waitFor();
-    assert.equal(await p.getByRole("heading", { name: "Esperando você" }).isVisible(), false);
-    assert.deepEqual(await axe(p), []);
-    assert.deepEqual(await pequenosVisiveis(), []);
-    const abrir = p.getByRole("button", { name: "Abrir o menu" });
-    await abrir.click();
-    await p.locator("#menu-obedient").getByRole("link", { name: "Missões", exact: true }).waitFor();
-    assert.equal(await abrir.getAttribute("aria-expanded"), "true");
-    assert.deepEqual(await axe(p), []);
-    assert.deepEqual(await pequenosVisiveis(), []);
-    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
-    if (screenshots) await p.screenshot({ path: `${screenshots}/menu-390.png` });
-    await p.keyboard.press("Escape");
-    assert.equal(await p.locator("#menu-obedient").isHidden(), true);
-    assert.equal(await abrir.evaluate((b) => b === document.activeElement), true);
-    // Um item do trilho abre o Mission Control na seção certa.
-    await p.locator(".trilho").getByRole("link", { name: /^Esperando você/ }).click();
+    if (screenshots) await p.screenshot({ path: `${screenshots}/configuracoes-390.png` });
+    await p.getByRole("link", { name: "Voltar à conversa" }).click();
+    await p.getByText("Limite por missão: R$ 5,00").waitFor();
+    assert.equal(await p.locator("#configuracoes-view").isVisible(), false);
+    await p.getByRole("link", { name: "Configurações" }).click();
+    await p.getByLabel("Gastar no máximo").selectOption("1500");
+    await p.getByRole("link", { name: "Voltar à conversa" }).click();
+    const campo = p.getByLabel("O que você quer que o agente faça?");
+    await campo.waitFor();
+    assert.equal(await campo.evaluate(el => el === document.activeElement), true);
+    await p.getByRole("link", {name: "2 decisões pendentes"}).click();
     await p.getByRole("heading", { name: "Esperando você" }).waitFor();
+    assert.equal(await p.locator("#f-missao").isVisible(), false);
+    assert.deepEqual(await axe(p), []);
+    if (screenshots) await p.screenshot({ path: `${screenshots}/decisoes-390.png` });
   });
 
   it("aprovar é um toque; o desfecho aparece sem esperar e a trilha registra", async () => {
@@ -246,6 +233,7 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
   });
 
   it("leitura perto de vencer: o app avisa, e renovar pede a passkey e vale por 30 dias", async () => {
+    await p.getByRole("link", { name: "Configurações" }).click();
     await p.locator("#acessos").getByText(/^Agenda da loja · vence em /).waitFor();
     assert.deepEqual(await axe(p), []);
     await p.getByRole("button", { name: "Renovar Agenda da loja" }).click();
@@ -302,6 +290,7 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
   });
 
   it("missão: pedir em um toque; 'não sei' aparece com a explicação", async () => {
+    await p.getByRole("link", { name: "Voltar à conversa" }).click();
     await p.getByLabel("O que você quer que o agente faça?").fill("Descobrir o horário do dentista");
     await p.getByRole("button", { name: "Pedir ao agente" }).click();
     await p.getByText("Trabalhando nisso", { exact: false }).waitFor();
@@ -309,11 +298,36 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.reload();
     await p.getByText("Não soube responder", { exact: false }).waitFor();
     await p.getByText("Não achei o horário na agenda nem nos e-mails.").waitFor();
+    const turno = p.locator(".turno-conversa").filter({ hasText: "Descobrir o horário do dentista" });
+    assert.equal(await turno.locator(".mensagem-pessoa").getByText("Descobrir o horário do dentista").isVisible(), true);
+    assert.equal(await turno.locator(".mensagem-agente").getByText("Não achei o horário na agenda nem nos e-mails.").isVisible(), true);
+    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
+    if (screenshots) await p.screenshot({ path: `${screenshots}/conversa-resultado-390.png` });
+  });
+
+  it("missão concluída: o resultado real do motor aparece na conversa, com evidência honesta", async () => {
+    await p.getByLabel("O que você quer que o agente faça?").fill("Preparar o resumo dos insumos da aula");
+    await p.getByRole("button", { name: "Pedir ao agente" }).click();
+    const turno = p.locator(".turno-conversa").filter({ hasText: "Preparar o resumo dos insumos da aula" });
+    await turno.getByText("Trabalhando nisso", { exact: false }).waitFor();
+    await dev.processar(async () => ({ tipo: "feito", explicacao: "Resumo de teste preparado: farinha e ovos para três bancadas.", custoCentavos: 2 }));
+    await p.reload();
+    await turno.getByText("Resumo de teste preparado: farinha e ovos para três bancadas.").waitFor();
+    assert.equal(await turno.getByText("Terminou", {exact:true}).isVisible(), true);
+    assert.equal(await turno.getByText("Sem critério de conclusão: conferido só o registro de passos").isVisible(), true);
+    assert.deepEqual(await axe(p), []);
+    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
+    if (screenshots) {
+      await p.locator("#conversa-scroll").evaluate(el => el.scrollTop = el.scrollHeight);
+      await p.screenshot({ path: `${screenshots}/conversa-concluida-390.png` });
+    }
   });
 
   it("missão que não avança vira impedimento explicado, e a pessoa decide", async () => {
-    await p.getByLabel("O que você quer que o agente faça?").fill("Confirmar a reserva de quinta");
+    await p.getByRole("link", { name: "Configurações" }).click();
     await p.getByLabel("Gastar no máximo").selectOption("100");
+    await p.getByRole("link", { name: "Voltar à conversa" }).click();
+    await p.getByLabel("O que você quer que o agente faça?").fill("Confirmar a reserva de quinta");
     await p.getByRole("button", { name: "Pedir ao agente" }).click();
     await p.getByText("Confirmar a reserva de quinta").waitFor();
     await dev.processar(async () => ({ tipo: "falha_temporaria", erro: "o site do restaurante não abriu", custoCentavos: 150 }));
@@ -326,6 +340,7 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
   });
 
   it("assinatura das mensagens: a pessoa troca, e mensagem com a antiga não sai mais", async () => {
+    await p.getByRole("link", { name: "Configurações" }).click();
     const campo = p.getByLabel("Assinatura que o agente põe em toda mensagem que manda por você");
     assert.equal(await campo.inputValue(), "Enviada pelo assistente da Ana Praça");
     await campo.fill("Mensagem do assistente pessoal da Ana");
@@ -368,7 +383,7 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
   it("sair e entrar de novo com a mesma passkey, sem convite", async () => {
     await p.getByRole("button", { name: "Sair deste aparelho" }).click();
     await p.getByRole("button", { name: "Entrar com passkey" }).click();
-    await p.getByRole("heading", { name: "Esperando você" }).waitFor();
+    await p.locator("#f-missao").waitFor();
     assert.deepEqual(erros, [], erros.join("\n"));
     await ctx.close();
   });
