@@ -955,7 +955,8 @@ main { padding-bottom: max(48px, env(safe-area-inset-bottom)); }
 #tela-entrada .convite { padding: 4px 14px 12px; }
 @media (min-width: 800px) {
   #tela-painel.obedient-view-dashboard:not([hidden]) { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 16px 22px; align-items: start; }
-  #tela-painel.obedient-view-dashboard > :is(.mc-topo,.mc-saudacao,.obedient-quick,#parada,.rodape) { grid-column: 1 / -1; margin: 0; }
+  #tela-painel.obedient-view-dashboard > :is(.mc-topo,.mc-saudacao,.obedient-quick,.rodape),
+  #tela-painel.obedient-view-dashboard > #parada { grid-column: 1 / -1; margin: 0; }
   #tela-painel.obedient-view-dashboard > section { margin: 0; }
   #tela-painel.obedient-view-dashboard > .compositor { grid-row: 5; grid-column: 1; }
   #tela-painel.obedient-view-dashboard > section[aria-labelledby="t-pedidos"] { grid-row: 5; grid-column: 2; }

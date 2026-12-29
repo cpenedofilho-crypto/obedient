@@ -127,9 +127,19 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
       assert.deepEqual(await axe(p), [], `axe a ${width}px`);
       await p.evaluate(() => window.scrollTo(0, 0));
-      if (width <= 390) {
-        const rect = await p.getByRole("button", { name: "Pedir ao agente" }).boundingBox();
-        assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 844, `Enviar missão cabe na primeira tela a ${width}px`);
+      if (width >= 1000) {
+        const [rail, hero, composer] = await Promise.all([nav.boundingBox(), p.locator(".mc-saudacao").boundingBox(), p.locator(".compositor").boundingBox()]);
+        assert.ok(rail && hero && composer && rail.x + rail.width <= hero.x && rail.x + rail.width <= composer.x, "trilho desktop em coluna própria, sem cobrir a interface");
+      }
+      for (const name of ["Parar o agente agora", "Pedir ao agente"]) {
+        const button = p.getByRole("button", { name });
+        const rect = await button.boundingBox();
+        assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 844, `${name} cabe na primeira tela a ${width}px`);
+        assert.equal(await button.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          return hit === el || (hit !== null && el.contains(hit));
+        }), true, `${name} não pode ficar coberto a ${width}px`);
       }
       if (screenshots) await p.screenshot({ path: `${screenshots}/painel-${width}.png`, fullPage: false });
     }
