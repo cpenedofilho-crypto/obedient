@@ -11,7 +11,7 @@
 
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { type Browser, type BrowserContext, type Page, chromium } from "playwright";
 import { type Dev, subirDev } from "../packages/server/src/dev.ts";
@@ -22,7 +22,7 @@ let dev: Dev;
 let navegador: Browser;
 before(async () => {
   dev = await subirDev(0);
-  navegador = await chromium.launch();
+  navegador = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {});
 });
 after(async () => {
   await navegador?.close();
@@ -100,6 +100,29 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
         .map((r) => `${r.t} ${Math.round(r.width)}×${Math.round(r.height)}`),
     );
     assert.deepEqual(pequenos, []);
+  });
+
+  it("nova missão: teto visível, opções anunciadas e sem recorte em telas pequenas e grandes", async () => {
+    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
+    if (screenshots) mkdirSync(screenshots, { recursive: true });
+    for (const width of [320, 390, 768, 1280]) {
+      await p.setViewportSize({ width, height: 844 });
+      assert.equal(await p.getByLabel("Gastar no máximo").isVisible(), true);
+      assert.equal(await p.getByRole("button", { name: "Parar o agente agora" }).isVisible(), true);
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
+      assert.deepEqual(await axe(p), [], `axe a ${width}px`);
+      if (screenshots) await p.screenshot({ path: `${screenshots}/painel-${width}.png`, fullPage: false });
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByText("Opções da missão", { exact: false }).first().click();
+    await p.getByLabel("Até quando").selectOption("7");
+    await p.getByLabel("Planejar antes e me mostrar o plano").check();
+    assert.match(await p.locator("#resumo-opcoes").innerText(), /Em 7 dias.*Revisar plano/);
+    assert.deepEqual(await axe(p), []);
+    await p.getByLabel("Até quando").selectOption("");
+    await p.getByLabel("Planejar antes e me mostrar o plano").uncheck();
+    await p.locator(".opcoes-missao summary").click();
+    assert.equal(await p.getByLabel("Até quando").isVisible(), false);
   });
 
   it("início e menu de vidro: sem violação, toque de 48 px, Esc fecha e devolve o foco", async () => {

@@ -1,0 +1,17 @@
+# OBEDIENT Experience — design original
+
+A interface é um ponto de delegação de missões, não um catálogo de aplicativos. O produto conserva a identidade OBEDIENT, o símbolo próprio, a autoridade da pessoa e o motor existente. Mobile-first (320–430 px), tablet e desktop. Não inventar a disponibilidade de voz, vídeo, integrações, resultados ou estados.
+
+## Direção visual
+- Fundo #101019, superfícies #181823 / #21212d; texto #f6f4fb, secundário #c3bfd2, ação #c9b5ff; sem copiar identidade de marca externa.
+- Tipografia do sistema, peso 650, hierarquia concentrada na pergunta e na ação. Espaço 16–26 px, alinhamento consistente, cantos 10–16 px. Uma ação primária por momento.
+- Tela inicial de trabalho: saudação, atalhos, parada, compositor de missão com teto sempre visível e opções avançadas explícitas; decisões aguardando o usuário, missões e sistemas reais. Desktop acomoda composição e decisões lado a lado.
+- Menu expõe as áreas reais. Aprovações, recusas, saída, revogação, memória e exportação continuam disponíveis. Parada não depende do menu e nunca é escondida por modal de confirmação.
+- Sem métricas inventadas, sem copiar logos, fontes, imagens, dados ou componentes de terceiros.
+
+## Auditoria e referências
+- [Taste Skill](https://www.tasteskill.dev/) — direção visual própria, revisar margens, hierarquia e recortes em telas reais. O símbolo existente é a referência visual, sem dependência ou execução de scripts externos.
+- [Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/blob/434b7f91364665f2f733b310ec54809bf8f37937/command.md) — semântica, foco, rótulos, teclado, alvos de toque, movimento reduzido, estado e erro honestos.
+- [Awesome DESIGN.md](https://github.com/VoltAgent/awesome-design-md) — documentação persistente dos tokens, espaçamento, componentes e regras. Referência de organização visual, não reprodução de marca.
+- [Playwright](https://github.com/microsoft/playwright-cli) — reutilizar Playwright já instalado e a suíte e2e com passkey virtual, banco isolado, axe e missões. A CLI adicional é opcional; não adicionar dependência desnecessária.
+- Critérios: sem scroll horizontal; sem erros axe WCAG AA; campos e botões acessíveis; diálogo/menu com retorno de foco; dados de teste nunca publicados. Validar no Chromium em 390×844, 768 e desktop; não confundir simulação com S23 físico.

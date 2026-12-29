@@ -68,7 +68,18 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: app de ponta a ponta
+        env:
+          OBEDIENT_SCREENSHOTS_DIR: ${{ runner.temp }}/obedient-ui
         run: npm run test:e2e
+      # Apenas capturas do banco fictício criado por subirDev; nunca usar sessão ou dado real.
+      - name: Evidência visual do app
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: obedient-ui-preview
+          path: ${{ runner.temp }}/obedient-ui/*.png
+          retention-days: 7
+          if-no-files-found: warn
 
   # App do Music Intelligence Engine (D31, F3): projeto Expo separado, com lockfile próprio. Tipos, testes
   # no Node (controlador, sensor BLE com rádio falso, mixer, cliente do Growth OS), licenças do lockfile do

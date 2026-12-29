@@ -14,7 +14,8 @@ let quemAbriu = null;
 
 function sincronizarVista() {
   if (!home || !painel) return;
-  const id = decodeURIComponent(location.hash.slice(1));
+  let id = location.hash.slice(1);
+  try { id = decodeURIComponent(id); } catch { id = ""; }
   const ehInicio = id === "inicio-obedient";
   painel.classList.toggle("obedient-view-home", ehInicio);
   painel.classList.toggle("obedient-view-dashboard", !ehInicio);
@@ -49,7 +50,20 @@ document.addEventListener("keydown", (ev) => {
 });
 // Mesmo hash de antes (o hashchange não dispara): fecha o menu do mesmo jeito.
 menu?.addEventListener("click", (ev) => {
-  if (ev.target instanceof Element && ev.target.closest("a")) fecharMenu(false);
+  if (!(ev.target instanceof Element)) return;
+  const link = ev.target.closest("a");
+  if (!link) return;
+  fecharMenu(false);
+  const id = link.getAttribute("href")?.slice(1);
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const alvo = document.getElementById(id);
+    if (alvo) {
+      if (!alvo.hasAttribute("tabindex")) alvo.tabIndex = -1;
+      alvo.focus({ preventScroll: true });
+      alvo.scrollIntoView({ block: "start" });
+    }
+  });
 });
 
 // Ponto no sino quando há pedido esperando: lê a lista que o app já desenhou, não pede nada ao servidor.
@@ -76,3 +90,20 @@ for (const a of document.querySelectorAll('a[href="#m-objetivo"]'))
 
 window.addEventListener("hashchange", sincronizarVista);
 sincronizarVista();
+
+// Exibe a configuração efetiva mesmo com as opções recolhidas; jamais altera os campos.
+function resumirOpcoes() {
+  const usar = /** @type {HTMLSelectElement | null} */ (document.getElementById("m-usar"));
+  const prazo = /** @type {HTMLSelectElement | null} */ (document.getElementById("m-prazo"));
+  const plano = /** @type {HTMLInputElement | null} */ (document.getElementById("m-planejar"));
+  const conferir = /** @type {HTMLInputElement | null} */ (document.getElementById("m-conferir"));
+  const resumo = document.getElementById("resumo-opcoes");
+  if (!usar || !prazo || !plano || !conferir || !resumo) return;
+  resumo.textContent = [usar.value ? usar.selectedOptions[0]?.textContent ?? "Sistema selecionado" : "Sistemas permitidos",
+    prazo.selectedOptions[0]?.textContent ?? "Sem prazo",
+    ...(plano.checked ? ["Revisar plano"] : []), ...(usar.value && conferir.checked ? ["Conferir uso"] : [])].join(" · ");
+}
+document.getElementById("f-missao")?.addEventListener("change", resumirOpcoes);
+const seletorSistemas = document.getElementById("m-usar");
+if (seletorSistemas) new MutationObserver(resumirOpcoes).observe(seletorSistemas, { childList: true });
+resumirOpcoes();

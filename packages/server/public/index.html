@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0c15" />
+    <meta name="theme-color" content="#101019" />
     <meta name="description" content="Você decide o que os seus agentes fazem." />
     <title>OBEDIENT</title>
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -94,10 +94,10 @@
           <div class="obedient-home-symbol" aria-hidden="true">
             <img src="/simbolo-liquid.svg" alt="" />
           </div>
-          <p class="obedient-wordmark">O B E D I E N T</p>
-          <p class="obedient-tagline">SEU AGENTE PESSOAL<br />DE ALTA PERFORMANCE</p>
+          <p class="obedient-wordmark">OBEDIENT</p>
+          <p class="obedient-tagline">Seu agente pessoal.<br />Você decide, ele executa.</p>
           <div class="obedient-wave" aria-hidden="true"></div>
-          <a class="obedient-voice-link" href="#m-objetivo"><svg aria-hidden="true"><use href="#i-fale" /></svg><span>Fale comigo...</span></a>
+          <a class="obedient-voice-link" href="#m-objetivo"><svg aria-hidden="true"><use href="#i-fale" /></svg><span>Escrever uma missão</span></a>
         </div>
 
         <!-- Mission Control -->
@@ -109,16 +109,53 @@
         <div class="mc-saudacao">
           <p id="saudacao" class="mc-ola">Olá</p>
           <p class="mc-pergunta">O que vamos resolver hoje?</p>
+          <p class="mc-contexto">Delegue uma missão e acompanhe o resultado. Você mantém o controle.</p>
         </div>
 
         <nav class="obedient-quick" aria-label="Ações rápidas">
           <a href="#m-objetivo"><svg aria-hidden="true"><use href="#i-executar" /></svg>Executar</a>
-          <a href="#t-missoes"><svg aria-hidden="true"><use href="#i-missoes" /></svg>Planejar</a>
-          <a href="#t-atividade"><svg aria-hidden="true"><use href="#i-atividade" /></svg>Analisar</a>
-          <a href="#t-pedidos"><svg aria-hidden="true"><use href="#i-agentes" /></svg>Aprovar</a>
+          <a href="#t-missoes"><svg aria-hidden="true"><use href="#i-missoes" /></svg>Missões</a>
+          <a href="#t-atividade"><svg aria-hidden="true"><use href="#i-atividade" /></svg>Atividade</a>
+          <a href="#t-pedidos"><svg aria-hidden="true"><use href="#i-agentes" /></svg>Decisões</a>
         </nav>
 
         <div id="parada" class="parada" aria-live="assertive"></div>
+
+        <section class="compositor" aria-labelledby="t-nova-missao">
+          <h3 id="t-nova-missao">Nova missão</h3>
+          <form id="f-missao" class="formulario">
+            <label for="m-objetivo">O que você quer que o agente faça?</label>
+            <textarea id="m-objetivo" rows="3" maxlength="2000" required placeholder="Ex.: organizar os insumos da próxima aula"></textarea>
+            <div class="limite-missao">
+              <label for="m-teto">Gastar no máximo</label>
+              <select id="m-teto">
+                <option value="100">R$ 1,00</option>
+                <option value="500">R$ 5,00</option>
+                <option value="1500" selected>R$ 15,00</option>
+                <option value="2000">R$ 20,00</option>
+              </select>
+            </div>
+            <details class="opcoes-missao">
+              <summary>Opções da missão <span id="resumo-opcoes">Sistemas permitidos · Sem prazo</span></summary>
+              <div class="opcoes-missao-conteudo">
+                <label for="m-usar">Pode usar</label>
+                <select id="m-usar">
+                  <option value="" selected>Tudo o que está conectado</option>
+                </select>
+                <label class="opcao"><input type="checkbox" id="m-conferir" /> Só dar por feito se ele usar esse sistema</label>
+                <label class="opcao"><input type="checkbox" id="m-planejar" /> Planejar antes e me mostrar o plano</label>
+                <label for="m-prazo">Até quando</label>
+                <select id="m-prazo">
+                  <option value="" selected>Sem prazo</option>
+                  <option value="1">Até amanhã</option>
+                  <option value="7">Em 7 dias</option>
+                  <option value="29">Em 29 dias</option>
+                </select>
+              </div>
+            </details>
+            <button class="botao principal" type="submit">Pedir ao agente <span aria-hidden="true">↗</span></button>
+          </form>
+        </section>
 
         <section aria-labelledby="t-pedidos">
           <h3 id="t-pedidos">Esperando você</h3>
@@ -128,31 +165,6 @@
 
         <section aria-labelledby="t-missoes">
           <h3 id="t-missoes">Missões</h3>
-          <form id="f-missao" class="formulario">
-            <label for="m-objetivo">O que você quer que o agente faça?</label>
-            <textarea id="m-objetivo" rows="3" maxlength="2000" required placeholder="Fale comigo..."></textarea>
-            <label for="m-teto">Gastar no máximo</label>
-            <select id="m-teto">
-              <option value="100">R$ 1,00</option>
-              <option value="500">R$ 5,00</option>
-              <option value="1500" selected>R$ 15,00</option>
-              <option value="2000">R$ 20,00</option>
-            </select>
-            <label for="m-usar">Pode usar</label>
-            <select id="m-usar">
-              <option value="" selected>Tudo o que está conectado</option>
-            </select>
-            <label class="opcao"><input type="checkbox" id="m-conferir" /> Só dar por feito se ele usar esse sistema</label>
-            <label class="opcao"><input type="checkbox" id="m-planejar" /> Planejar antes e me mostrar o plano</label>
-            <label for="m-prazo">Até quando</label>
-            <select id="m-prazo">
-              <option value="" selected>Sem prazo</option>
-              <option value="1">Até amanhã</option>
-              <option value="7">Em 7 dias</option>
-              <option value="29">Em 29 dias</option>
-            </select>
-            <button class="botao principal" type="submit">Pedir ao agente</button>
-          </form>
           <p id="gasto-mes" class="meta" role="status"></p>
           <ul id="missoes" class="lista"></ul>
         </section>
