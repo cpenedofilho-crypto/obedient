@@ -47,12 +47,6 @@ function sincronizarDecisoes() {
 if (pedidos) new MutationObserver(sincronizarDecisoes).observe(pedidos, { childList: true });
 sincronizarDecisoes();
 
-const saudacao = $("saudacao");
-if (saudacao) {
-  const h = new Date().getHours();
-  saudacao.textContent = h < 5 ? "Boa noite" : h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
-}
-
 function resumirOpcoes() {
   const usar = /** @type {HTMLSelectElement | null} */ ($("m-usar"));
   const prazo = /** @type {HTMLSelectElement | null} */ ($("m-prazo"));

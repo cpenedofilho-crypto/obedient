@@ -1,25 +1,25 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Celular primeiro. Alvo de toque de 48 px. Paleta clara com contraste AA. Cor nunca é o único sinal. */
+/* Celular primeiro. Alvo de toque de 48 px. Paleta escura com contraste AA. Cor nunca é o único sinal. */
 
 :root {
-  --fundo: #f2f5f9;
-  --superficie: #e5ecf6;
-  --painel: #ffffff;
-  --texto: #17233a;
-  --suave: #4e6078;
-  --borda: #71849f;
-  --linha: #bfcbdb;
-  --primario: #294edb;
-  --primario-texto: #ffffff;
-  --realce: #e0e8ff;
-  --perigo: #b42335;
-  --perigo-texto: #ffffff;
-  --bom: #137448;
-  --atencao: #78520e;
-  --foco: #294edb;
+  --fundo: #0b0b0d;
+  --superficie: #222225;
+  --painel: #161618;
+  --texto: #efeff1;
+  --suave: #a8a8af;
+  --borda: #73737b;
+  --linha: #3b3b40;
+  --primario: #dedee2;
+  --primario-texto: #101012;
+  --realce: #242427;
+  --perigo: #ff9a9d;
+  --perigo-texto: #171012;
+  --bom: #a7dcbd;
+  --atencao: #edce9b;
+  --foco: #d2d2db;
   --raio: 16px;
   --espaco: clamp(16px, 4vw, 26px);
-  color-scheme: light;
+  color-scheme: dark;
   accent-color: var(--primario);
 }
 
@@ -372,7 +372,7 @@ a.botao {
 /* OBEDIENT Conversa — a interface não é um catálogo de sistemas. */
 :root {
   --raio: 16px;
-  --sombra: 0 8px 30px #17233a0c, 0 1px 4px #17233a08;
+  --sombra: 0 12px 36px #00000038;
 }
 [hidden] { display: none !important; }
 body { min-height: 100dvh; font-size: 16px; background: var(--fundo); }
@@ -388,60 +388,63 @@ body:has(#tela-painel.obedient-view-conversa:not([hidden])) {
 }
 body:has(#tela-painel.obedient-view-conversa:not([hidden])) main { flex: 1 1 auto; min-height: 0; padding-bottom: 0; }
 #tela-painel.obedient-view-conversa:not([hidden]) { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-.conversa-topo { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: max(8px, env(safe-area-inset-top)) 8px; }
-.conversa-marca { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; color: var(--texto); text-decoration: none; font-size: 13px; font-weight: 700; letter-spacing: .12em; }
-.conversa-marca img { width: 34px; height: 34px; }
-.conversa-acoes { display: flex; align-items: center; gap: 4px; }
-.icone-acao { display: inline-grid; place-items: center; position: relative; width: 48px; height: 48px; color: var(--suave); border-radius: 14px; text-decoration: none; }
-.icone-acao:hover { background: var(--superficie); }
-.icone-acao svg, .enviar-missao svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.decisoes-contagem { position: absolute; right: 3px; top: 3px; min-width: 19px; height: 19px; border-radius: 10px; padding-inline: 4px; background: var(--primario); color: #fff; font-size: 11px; font-weight: 700; line-height: 19px; text-align: center; box-shadow: 0 0 0 2px var(--fundo); }
-#parada { flex: 0 0 auto; min-width: 0; margin: 0 0 8px; }
+/* A conversa é a superfície principal: marca, ações de segurança e um campo. */
+.conversa-topo { flex: 0 0 auto; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px; padding-block: max(8px, env(safe-area-inset-top)) 8px; }
+.conversa-marca { display: inline-grid; place-items: center; justify-self: start; min-height: 48px; min-width: 48px; color: var(--texto); text-decoration: none; border-radius: 12px; }
+.conversa-marca img { width: 29px; height: 29px; }
+.conversa-acoes { display: flex; align-items: center; gap: 0; }
+.icone-acao { display: inline-grid; place-items: center; position: relative; width: 48px; height: 48px; color: var(--suave); border-radius: 12px; text-decoration: none; }
+.icone-acao:hover, .conversa-marca:hover { background: var(--superficie); color: var(--texto); }
+.icone-acao svg, .enviar-missao svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.decisoes-contagem { position: absolute; right: 4px; top: 4px; min-width: 18px; height: 18px; border-radius: 10px; padding-inline: 4px; background: var(--primario); color: var(--primario-texto); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--fundo); }
+#parada { min-width: 0; }
 #parada:empty { display: none; }
-#parada:not(.ativa) { display: flex; align-items: center; gap: 8px 12px; background: transparent; border: 0; padding: 0; }
-#parada:not(.ativa) .botao.parar { flex: 0 0 auto; min-height: 48px; width: auto; padding: 8px 11px; border: 1px solid var(--perigo); background: transparent; color: var(--perigo); font-size: 12px; border-radius: 999px; }
-#parada:not(.ativa) .ajuda { flex: 1 1 auto; color: var(--suave); font-size: 12px; line-height: 1.35; margin: 0; }
-#parada.ativa { background: var(--painel); border-radius: 16px; margin-bottom: 12px; }
+#parada:not(.ativa) { position: relative; display: flex; align-items: center; gap: 4px; background: transparent; border: 0; padding: 0; }
+#parada:not(.ativa) .botao.parar { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; width: auto; padding: 8px 12px; border: 0; background: transparent; color: var(--suave); font-size: 12px; border-radius: 12px; }
+#parada:not(.ativa) .botao.parar::before { content: ""; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 2px; }
+#parada:not(.ativa) .botao.parar:hover { color: var(--perigo); background: var(--superficie); }
+#parada:not(.ativa):has(> p:not(.visualmente-oculto)) { grid-column: 1 / -1; justify-content: flex-end; }
+#parada:not(.ativa) > p:not(.visualmente-oculto) { font-size: 12px; }
+#parada.ativa { grid-column: 1 / -1; background: var(--painel); border-radius: 16px; margin-bottom: 8px; }
 #parada.ativa .botao { border-radius: 12px; }
 
-/* Histórico legível, sem indicadores inventados nem painel de navegação. */
+/* O histórico usa texto no próprio fluxo, não cartões com cabeçalhos repetitivos. */
 .conversa { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
-.conversa-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 12px 4px 16px; }
-.conversa-vazia { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 12px 10px 30px; }
-.agente-simbolo { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 26px; background: radial-gradient(circle at 35% 25%, #ffffff, #e0e8ff 70%); box-shadow: 0 8px 32px #294edb19; margin-bottom: 20px; }
-.agente-simbolo img { width: 55px; height: 55px; }
-.conversa-saudacao { color: var(--primario); font-size: 14px; font-weight: 650; margin: 0 0 7px; }
-.conversa-vazia h4 { font-size: clamp(27px, 5.7vw, 42px); line-height: 1.14; font-weight: 650; letter-spacing: -.045em; max-width: 18ch; margin: 0 0 12px; text-wrap: balance; }
-.conversa-vazia > p:last-child { color: var(--suave); font-size: 14px; max-width: 38ch; margin: 0; }
-.conversa-lista { display: grid; gap: 28px; list-style: none; padding: 0; margin: 0; }
-.turno-conversa { display: grid; gap: 12px; min-width: 0; }
-.mensagem-pessoa { justify-self: end; width: fit-content; max-width: min(86%, 600px); border-radius: 22px 22px 5px 22px; padding: 12px 16px; background: var(--realce); color: var(--texto); overflow-wrap: anywhere; }
-.mensagem-pessoa .mensagem-rotulo { color: var(--primario); }
-.mensagem-rotulo { font-size: 12px; font-weight: 700; letter-spacing: .04em; margin: 0 0 6px; color: var(--primario); }
+.conversa-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 16px 4px 20px; }
+.conversa:has(#conversa-vazia:not([hidden])) { justify-content: center; padding-bottom: clamp(24px, 11vh, 100px); }
+.conversa:has(#conversa-vazia:not([hidden])) .conversa-scroll { flex: 0 1 auto; padding: 12px 0 24px; overflow-y: auto; }
+.conversa-vazia { display: grid; place-items: center; text-align: center; padding: 0 8px; }
+.agente-marca { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.agente-marca img { width: clamp(44px, 7vw, 58px); height: clamp(44px, 7vw, 58px); }
+.agente-marca h4 { margin: 0; font-size: clamp(25px, 5vw, 38px); line-height: 1.15; font-weight: 630; letter-spacing: .065em; color: var(--primario); }
+.conversa-lista { display: grid; gap: 26px; list-style: none; padding: 0; margin: 0; }
+.turno-conversa { display: grid; gap: 16px; min-width: 0; }
+.mensagem-pessoa { justify-self: end; width: fit-content; max-width: min(88%, 600px); border-radius: 20px; padding: 11px 15px; background: var(--realce); color: var(--texto); overflow-wrap: anywhere; }
+.mensagem-rotulo { font-size: 12px; font-weight: 650; letter-spacing: .07em; margin: 0 0 4px; color: var(--suave); }
 .mensagem-texto { white-space: pre-wrap; margin: 0; }
-.mensagem-agente { min-width: 0; max-width: 100%; background: var(--painel); border-radius: 5px 22px 22px 22px; padding: 14px 17px; box-shadow: var(--sombra); overflow-wrap: anywhere; }
+.mensagem-agente { min-width: 0; max-width: 100%; background: transparent; padding: 2px 4px 4px; overflow-wrap: anywhere; }
 .mensagem-agente p { margin-block: 4px; }
-.mensagem-agente .resposta-situacao { font-weight: 650; color: var(--texto); }
-.mensagem-agente .estado { color: var(--texto); font-weight: 500; white-space: pre-wrap; }
-.mensagem-agente .estado.bom { color: var(--bom); }
+.mensagem-agente .resposta-situacao { font-size: 14px; font-weight: 650; color: var(--suave); }
+.mensagem-agente .estado { margin-block: 8px 4px; color: var(--texto); font-weight: 400; white-space: pre-wrap; }
 .mensagem-agente .meta { font-size: 12px; }
-.mensagem-impedida { border-left: 3px solid var(--atencao); }
+.mensagem-agente .verificacao { color: var(--suave); }
+.mensagem-impedida { border-left: 2px solid var(--atencao); padding-left: 12px; }
 .mensagem-agente .acoes { gap: 8px; }
 .mensagem-agente .botao { font-size: 13px; }
+.detalhes-missao { color: var(--suave); font-size: 12px; }
+.detalhes-missao summary { cursor: pointer; display: list-item; min-height: 48px; width: fit-content; padding: 14px 0; }
+.detalhes-missao[open] { padding-bottom: 8px; }
 
-/* Uma única caixa de conversa; orçamento efetivo é informado, não um formulário de configuração. */
+/* Campo central na tela vazia; com histórico, fica ao alcance no rodapé. */
 .conversa-compositor { flex: 0 0 auto; padding: 8px 0 max(12px, env(safe-area-inset-bottom)); }
-.compositor-conversa { display: flex; align-items: flex-end; gap: 8px; margin: 0; padding: 10px; border-radius: 26px; background: var(--painel); border: 1px solid var(--borda); box-shadow: 0 12px 35px #17233a10; }
-.compositor-conversa:focus-within { border-color: var(--primario); box-shadow: 0 0 0 3px #294edb20, var(--sombra); }
-.compositor-conversa textarea { flex: 1 1 auto; min-width: 0; min-height: 58px; max-height: 160px; resize: none; border: 0; background: transparent; padding: 9px 8px; font: inherit; line-height: 1.45; color: var(--texto); }
+.compositor-conversa { display: flex; align-items: flex-end; gap: 7px; margin: 0; padding: 8px; border-radius: 24px; background: var(--painel); border: 1px solid var(--borda); box-shadow: var(--sombra); }
+.compositor-conversa:focus-within { border-color: var(--foco); box-shadow: 0 0 0 2px #d2d2db27; }
+.compositor-conversa textarea { flex: 1 1 auto; min-width: 0; min-height: 48px; max-height: 160px; field-sizing: content; resize: none; border: 0; background: transparent; padding: 12px 9px; font: inherit; line-height: 1.5; color: var(--texto); }
 .compositor-conversa textarea:focus-visible { outline: none; } /* O contorno do compositor inteiro é o indicador de foco. */
 .compositor-conversa textarea::placeholder { color: var(--suave); opacity: 1; }
-.enviar-missao { display: grid; flex: 0 0 48px; place-items: center; width: 48px; height: 48px; border: 0; cursor: pointer; border-radius: 50%; background: var(--primario); color: #fff; box-shadow: 0 4px 12px #294edb30; }
-.enviar-missao svg { transform: rotate(0deg); }
+.enviar-missao { display: grid; flex: 0 0 48px; place-items: center; width: 48px; height: 48px; border: 0; cursor: pointer; border-radius: 50%; background: var(--primario); color: var(--primario-texto); }
 .enviar-missao:focus-visible { outline: 3px solid var(--foco); outline-offset: 3px; }
-.compositor-nota { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--suave); margin: 8px 8px 0; }
-.compositor-nota span:last-child { text-align: right; }
-
+.compositor-nota { text-align: center; font-size: 11px; color: var(--suave); margin: 9px 8px 0; }
 /* Administração e decisões existem em vistas autenticadas separadas, não na conversa. */
 .painel-secundario { padding: 8px 0 32px; }
 .painel-secundario > h3 { font-size: 30px; line-height: 1.15; letter-spacing: -.035em; margin: 12px 0 7px; }
@@ -468,10 +471,11 @@ body:has(#tela-painel.obedient-view-conversa:not([hidden])) main { flex: 1 1 aut
 #tela-entrada .convite summary { margin: 0; }
 @media (max-width: 400px) {
   .conversa-compositor { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-  .conversa-vazia { padding-bottom: 20px; }
-  .conversa-vazia h4 { font-size: 28px; }
-  #parada:not(.ativa) .ajuda { font-size: 10.75px; }
-  #parada:not(.ativa) .botao.parar { font-size: 11px; padding-inline: 8px; }
-  .compositor-nota { font-size: 10px; }
+  .conversa-topo { gap: 0; }
+  .compositor-nota { font-size: 11px; }
+}
+@media (max-height: 480px) {
+  .conversa:has(#conversa-vazia:not([hidden])) { padding-bottom: 0; }
+  .conversa:has(#conversa-vazia:not([hidden])) .conversa-scroll { padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

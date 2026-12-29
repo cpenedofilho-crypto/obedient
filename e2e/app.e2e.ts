@@ -76,10 +76,10 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.goto(dev.url);
     await p.getByRole("button", { name: "Entrar com passkey" }).waitFor();
     assert.deepEqual(await axe(p), []);
-    // A direção gelo/cobalto escolhida é explícita, inclusive em aparelhos no modo escuro.
+    // A direção preto/prata é explícita, independentemente da preferência do aparelho.
     await p.emulateMedia({ colorScheme: "dark" });
-    assert.equal(await p.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(242, 245, 249)");
-    assert.equal(await p.getByRole("button", { name: "Entrar com passkey" }).evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(41, 78, 219)");
+    assert.equal(await p.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(11, 11, 13)");
+    assert.equal(await p.getByRole("button", { name: "Entrar com passkey" }).evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(222, 222, 226)");
     assert.deepEqual(await axe(p), []);
     await p.emulateMedia({ colorScheme: "light" });
     const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
@@ -127,6 +127,9 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
       assert.equal(await p.getByLabel("Gastar no máximo").isVisible(), false);
       assert.equal(await p.getByRole("heading", { name: "Sistemas integrados" }).isVisible(), false);
       assert.equal(await p.locator("#f-missao textarea").count(), 1);
+      assert.equal(await p.locator("#conversa-vazia").innerText(), "OBEDIENT");
+      const composer = await p.locator("#f-missao").boundingBox();
+      assert.ok(composer && composer.y > 180 && composer.y < 610, "compositor central na tela vazia");
       assert.equal(await p.getByText("Limite por missão: R$ 15,00").isVisible(), true);
       assert.equal(await p.getByRole("link", {name:"2 decisões pendentes"}).isVisible(), true);
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
@@ -320,7 +323,13 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.reload();
     await turno.getByText("Resumo de teste preparado: farinha e ovos para três bancadas.").waitFor();
     assert.equal(await turno.getByText("Terminou", {exact:true}).isVisible(), true);
-    assert.equal(await turno.getByText("Sem critério de conclusão: conferido só o registro de passos").isVisible(), true);
+    assert.equal(await turno.getByText("Resultado não verificado", { exact: true }).isVisible(), true);
+    const detalhes = turno.locator("details.detalhes-missao");
+    assert.equal(await detalhes.getByText("Sem critério de conclusão: conferido só o registro de passos").isVisible(), false);
+    await detalhes.locator("summary").click();
+    assert.equal(await detalhes.getByText("Sem critério de conclusão: conferido só o registro de passos").isVisible(), true);
+    assert.equal(await detalhes.getByText("Gastou R$ 0,02 de R$ 15,00").isVisible(), true);
+    await detalhes.locator("summary").click();
     assert.deepEqual(await axe(p), []);
     const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
     if (screenshots) {

@@ -7,7 +7,7 @@
 // fila de ações moram no IndexedDB, sob controle do app. Cachear resposta de API aqui criaria uma
 // segunda fonte de verdade offline, e um pedido aprovado poderia "voltar" para a tela.
 
-const VERSAO = "obedient-casca-9";
+const VERSAO = "obedient-casca-10";
 const CASCA = ["/", "/index.html", "/app.js", "/fila.js", "/armazem-idb.js", "/passkey.js", "/estilo.css", "/visual-nav.js", "/simbolo-liquid.svg", "/manifest.webmanifest", "/icone.svg", "/icone-192.png", "/icone-512.png"];
 
 self.addEventListener("install", (ev) => {

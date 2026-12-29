@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f2f5f9" />
+    <meta name="theme-color" content="#0b0b0d" />
     <meta name="description" content="Você decide o que os seus agentes fazem." />
     <title>OBEDIENT</title>
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -42,7 +42,7 @@
         <h2 id="t-painel" class="visualmente-oculto">OBEDIENT</h2>
         <header class="conversa-topo">
           <a class="conversa-marca" href="#conversa" aria-label="Conversar com o agente">
-            <img src="/simbolo-liquid.svg" alt="" /><span>OBEDIENT</span>
+            <img src="/simbolo-liquid.svg" alt="" /><span class="visualmente-oculto">OBEDIENT</span>
           </a>
           <div class="conversa-acoes">
             <a id="decisoes-atalho" class="icone-acao decisoes-atalho" href="#t-pedidos" aria-label="Decisões pendentes" hidden>
@@ -52,29 +52,26 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
             </a>
           </div>
+          <div id="parada" class="parada" aria-live="assertive"></div>
         </header>
-        <div id="parada" class="parada" aria-live="assertive"></div>
 
         <section id="conversa" class="conversa" aria-labelledby="t-conversa">
           <h3 id="t-conversa" class="visualmente-oculto">Conversa com OBEDIENT</h3>
           <div id="conversa-scroll" class="conversa-scroll" role="region" aria-label="Histórico da conversa" tabindex="0">
             <div id="conversa-vazia" class="conversa-vazia">
-              <div class="agente-simbolo"><img src="/simbolo-liquid.svg" alt="" /></div>
-              <p id="saudacao" class="conversa-saudacao">Olá</p>
-              <h4>O que vamos resolver hoje?</h4>
-              <p>Peça uma missão. Acompanhe a execução e receba os resultados aqui.</p>
+              <div class="agente-marca"><img src="/simbolo-liquid.svg" alt="" /><h4>OBEDIENT</h4></div>
             </div>
             <ol id="missoes" class="conversa-lista" aria-label="Histórico recente de missões e resultados"></ol>
           </div>
           <div class="conversa-compositor">
             <form id="f-missao" class="compositor-conversa">
               <label for="m-objetivo" class="visualmente-oculto">O que você quer que o agente faça?</label>
-              <textarea id="m-objetivo" rows="2" maxlength="2000" required placeholder="Peça qualquer missão ao OBEDIENT…"></textarea>
+              <textarea id="m-objetivo" rows="1" maxlength="2000" required placeholder="O que vamos resolver?"></textarea>
               <button class="enviar-missao" type="submit" aria-label="Pedir ao agente">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 11l6-6 6 6"/></svg>
               </button>
             </form>
-            <p class="compositor-nota"><span id="limite-resumo">Limite por missão: R$ 15,00</span><span>Você mantém o controle.</span></p>
+            <p class="compositor-nota"><span id="limite-resumo">Limite por missão: R$ 15,00</span></p>
           </div>
         </section>
 

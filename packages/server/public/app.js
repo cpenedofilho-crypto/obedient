@@ -215,7 +215,7 @@ function lerVoltaDoGoogle() {
 function turnoConversa(objetivo, filhos, erro = false) {
   return el("li", { classe: "turno-conversa" }, [
     el("div", { classe: "mensagem-pessoa" }, [
-      el("p", { classe: "mensagem-rotulo", texto: "Você" }),
+      el("span", { classe: "visualmente-oculto", texto: "Você" }),
       el("p", { classe: "mensagem-texto", texto: objetivo }),
     ]),
     el("div", { classe: `mensagem-agente${erro ? " mensagem-impedida" : ""}` }, [
@@ -234,12 +234,13 @@ function renderMissoes(ops) {
   const itens = [];
   for (const m of [...painel.missoes].sort((a, b) => new Date(a.criadaEm).getTime() - new Date(b.criadaEm).getTime())) {
     /** @type {Node[]} */
-    const filhos = [el("p", { classe: "resposta-situacao", texto: m.situacao }), el("p", { classe: "meta", texto: `Gastou ${m.custo} de ${m.teto}` })];
+    const filhos = [el("p", { classe: "resposta-situacao", texto: m.situacao })];
+    const detalhes = [el("p", { classe: "meta", texto: `Gastou ${m.custo} de ${m.teto}` })];
     const limites = [];
     if (m.ferramentas) limites.push(`só pode usar: ${m.ferramentas.map((/** @type {string} */ f) => f.replace(/\/\*$/, "")).join(", ")}`);
     if (m.ambientes) limites.push(`só em: ${m.ambientes.map((/** @type {string} */ a) => ({ producao: "produção", homologacao: "homologação", teste: "teste" })[a] ?? a).join(", ")}`);
     if (m.prazoFinalEm) limites.push(`até ${new Date(m.prazoFinalEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`);
-    if (limites.length) filhos.push(el("p", { classe: "meta", texto: limites.join(" · ") }));
+    if (limites.length) detalhes.push(el("p", { classe: "meta", texto: limites.join(" · ") }));
     if (m.impedimento) filhos.push(el("p", { classe: "impedimento", texto: m.impedimento }));
     // Plano (M5): o texto das tarefas é do planejador; vai como texto, nunca como HTML.
     if (m.plano) {
@@ -253,8 +254,16 @@ function renderMissoes(ops) {
         ),
       );
     }
-    if (m.verificacao) filhos.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
-    if (m.desfecho) filhos.push(el("p", { classe: m.desfecho.tipo === "feito" ? "estado bom" : "estado", texto: m.desfecho.explicacao }));
+    if (m.desfecho) filhos.push(el("p", { classe: "estado", texto: m.desfecho.explicacao }));
+    if (m.verificacao) {
+      const semCriterio = m.verificacao.resumo.startsWith("Sem critério de conclusão:");
+      filhos.push(el("p", { classe: "meta verificacao", texto: semCriterio ? "Resultado não verificado" : m.verificacao.resumo }));
+      if (semCriterio) detalhes.push(el("p", { classe: "meta", texto: m.verificacao.resumo }));
+    }
+    const detalhesAbertos = Array.from($("missoes").querySelectorAll("details[data-missao]")).some(d => d.getAttribute("data-missao") === m.id && d.hasAttribute("open"));
+    filhos.push(el("details", { classe: "detalhes-missao", atributos: { "data-missao": m.id, ...(detalhesAbertos ? { open: "" } : {}) } }, [
+      el("summary", { texto: `Detalhes · ${m.custo}` }), ...detalhes
+    ]));
     if (mexendo.has(m.id)) filhos.push(el("p", { classe: "estado", texto: "Enviando…" }));
     else if (!["completed", "failed", "cancelled"].includes(m.estado)) {
       /** @type {Node[]} */
@@ -450,7 +459,10 @@ function renderParada(/** @type {Op[]} */ ops) {
   } else {
     const ligados = (painel.conexoes ?? []).filter((/** @type {any} */ c) => c.conectada).map((/** @type {any} */ c) => c.nome);
     const efeito = ligados.length ? `Pedidos esperando são cancelados e ele perde a conexão com ${ligados.join(", ")}; para voltar, você conecta de novo.` : "Pedidos esperando são cancelados.";
-    conteudo = [botao("Parar o agente agora", () => agir({ tipo: "parar" }), "botao parar"), el("p", { classe: "ajuda", texto: `Um toque para tudo. ${efeito}` })];
+    const parar = botao("Parar", () => agir({ tipo: "parar" }), "botao parar", "Parar o agente agora");
+    parar.title = `Parar o agente agora. ${efeito}`;
+    parar.setAttribute("aria-describedby", "parada-efeito");
+    conteudo = [parar, el("p", { classe: "visualmente-oculto", texto: efeito, atributos: { id: "parada-efeito" } })];
     if (pendente === "liberar") conteudo.unshift(el("p", { texto: "Liberação enviando…" }));
     caixa.className = "parada";
   }
