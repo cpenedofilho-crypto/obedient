@@ -175,13 +175,17 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
   it("aprovar é um toque; o desfecho aparece sem esperar e a trilha registra", async () => {
     await p.getByRole("button", { name: /^Aprovar email\.enviar/ }).click();
     await p.getByText("Aprovado.").or(p.getByText("Aprovado. Enviando…")).first().waitFor();
+    await p.getByRole("link", { name: "Ver registro das decisões" }).click();
     await p.getByText("Você aprovou email.enviar em email").waitFor();
+    await p.getByRole("link", { name: "Consultar decisões" }).click();
     assert.equal(await p.locator("#pedidos > li").count(), 1);
   });
 
   it("ação sensível: aprovar com passkey (o autenticador do aparelho confirma)", async () => {
     await p.getByRole("button", { name: /^Aprovar email\.apagar_pasta/ }).click();
+    await p.getByRole("link", { name: "Ver registro das decisões" }).click();
     await p.getByText("Você aprovou email.apagar_pasta em email").waitFor();
+    await p.getByRole("link", { name: "Consultar decisões" }).click();
     await p.getByText("Nada esperando por você.").waitFor();
   });
 
@@ -192,7 +196,9 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     assert.equal(await p.locator("#pedidos img, #pedidos b").count(), 0);
     assert.equal(await p.evaluate(() => (window as unknown as { __xss?: number }).__xss), undefined);
     await p.getByRole("button", { name: /^Recusar email\.enviar/ }).click();
+    await p.getByRole("link", { name: "Ver registro das decisões" }).click();
     await p.getByText("Você recusou um pedido").waitFor();
+    await p.getByRole("link", { name: "Consultar decisões" }).click();
   });
 
   it("sem internet: parar fica na fila, sobrevive a recarregar a página e chega quando a rede volta", async () => {
