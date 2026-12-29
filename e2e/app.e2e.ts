@@ -76,10 +76,10 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.goto(dev.url);
     await p.getByRole("button", { name: "Entrar com passkey" }).waitFor();
     assert.deepEqual(await axe(p), []);
-    // A direção off-white escolhida é explícita, inclusive em aparelhos no modo escuro.
+    // A direção gelo/cobalto escolhida é explícita, inclusive em aparelhos no modo escuro.
     await p.emulateMedia({ colorScheme: "dark" });
-    assert.equal(await p.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(247, 243, 235)");
-    assert.equal(await p.getByRole("button", { name: "Entrar com passkey" }).evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(164, 66, 36)");
+    assert.equal(await p.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(242, 245, 249)");
+    assert.equal(await p.getByRole("button", { name: "Entrar com passkey" }).evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(41, 78, 219)");
     assert.deepEqual(await axe(p), []);
     await p.emulateMedia({ colorScheme: "light" });
     const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
