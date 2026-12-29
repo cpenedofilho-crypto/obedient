@@ -1019,3 +1019,174 @@ main { padding-bottom: max(48px, env(safe-area-inset-bottom)); }
 #f-missao textarea { background: var(--fundo); }
 #tela-painel > .compositor { border-color: var(--borda); }
 .botao.principal { box-shadow: none; }
+
+/* Agent Workspace — identidade gelo/cobalto com hierarquia de app, não de formulário.
+   Apenas apresentação e navegação aos destinos existentes. */
+:root {
+  --navy: #14265b;
+  --hero-azul: #294edb;
+  --hero-texto: #fff;
+  --hero-suave: #e2eaff;
+  --sombra-suave: 0 10px 32px #17233a0c, 0 1px 3px #17233a08;
+}
+body { background: var(--fundo); }
+main, .topo { max-width: 1320px; }
+main { padding-inline: clamp(16px, 3vw, 40px); }
+.mc-topo {
+  min-height: 52px; margin: 12px 0 16px; grid-template-columns: 48px minmax(0,1fr) 48px;
+}
+.mc-icone, .menu-fechar {
+  border: 0; background: transparent; width: 48px; height: 48px;
+  border-radius: 14px;
+}
+.mc-icone:hover, .menu-fechar:hover { background: var(--superficie); }
+.mc-marca img { width: 30px; height: 30px; }
+.mc-marca::after { font-size: 13px; letter-spacing: .13em; }
+.mc-marca { min-height: 48px; }
+.mc-sino .ponto-pedidos { box-shadow: 0 0 0 2px var(--fundo); }
+
+/* Navegação discreta: sem quatro cartões de mesmo peso. */
+.obedient-quick {
+  gap: 4px; margin: 0 0 12px; padding: 4px;
+  background: var(--painel); border-radius: 16px; box-shadow: 0 1px 4px #17233a08;
+}
+.obedient-quick a, .obedient-quick a:first-child {
+  border: 0; box-shadow: none; min-height: 48px; padding: 5px 2px;
+  background: transparent; color: var(--suave); gap: 3px; font-size: 11px;
+}
+.obedient-quick a svg { color: currentColor; width: 20px; height: 20px; }
+.obedient-quick a.atual { color: var(--primario); background: var(--realce); font-weight: 650; }
+.obedient-quick a:hover { background: var(--superficie); }
+.workspace-rotulo, .obedient-quick .workspace-extra { display: none; }
+
+/* Uma superfície de acolhimento própria do agente; marca original e órbitas decorativas. */
+.mc-saudacao {
+  position: relative; isolation: isolate; overflow: hidden;
+  padding: 22px 20px; border-radius: 24px; margin: 0 0 12px;
+  background: linear-gradient(122deg, var(--navy) 0%, #1d3a9b 54%, var(--hero-azul) 100%);
+  color: var(--hero-texto); box-shadow: 0 10px 26px #294edb20;
+}
+.mc-ola { color: var(--hero-suave); font-size: 12px; font-weight: 600; letter-spacing: .045em; }
+.mc-pergunta { position: relative; z-index: 1; color: var(--hero-texto); font-weight: 650; font-size: clamp(27px, 6.8vw, 45px); line-height: 1.08; margin: 6px 0 10px; max-width: 19ch; text-wrap: pretty; }
+.mc-contexto { position: relative; z-index: 1; color: var(--hero-suave); font-size: 13px; margin: 0; }
+.mc-orbita {
+  position: absolute; z-index: 0; right: -8px; bottom: -38px; width: 170px; aspect-ratio: 1;
+  border: 1px solid #ffffff22; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #ffffff18, transparent 70%);
+  display: grid; place-items: center; opacity: .8;
+}
+.mc-orbita::before, .mc-orbita::after { content: ""; position: absolute; border: 1px solid #ffffff24; border-radius: 50%; inset: 16%; }
+.mc-orbita::after { inset: -22%; }
+.mc-orbita img { width: 46%; height: auto; filter: brightness(0) invert(1); opacity: .13; transform: rotate(-12deg); }
+
+/* Segurança fica à vista e continua sendo uma ação direta. */
+#tela-painel.obedient-view-dashboard #parada:not(.ativa) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: 0 2px; margin: 0 0 12px; background: transparent; border: 0; box-shadow: none;
+}
+#parada:not(.ativa) .botao.parar {
+  flex: 0 0 auto; border: 1px solid var(--perigo); border-radius: 999px;
+  padding: 8px 14px; min-height: 48px; font-size: 12px; background: var(--painel);
+}
+#parada:not(.ativa) .ajuda { margin: 0; flex: 1 1 120px; font-size: 11px; line-height: 1.35; }
+#parada.ativa { background: var(--painel); border-color: var(--perigo); border-radius: 18px; }
+
+/* Compositor com aparência de mensagem, sem grades e bordas pesadas. */
+#tela-painel > section { border: 1px solid #dce4ef; border-radius: 22px; box-shadow: var(--sombra-suave); }
+#tela-painel.obedient-view-dashboard > .compositor {
+  background: var(--painel); border: 1px solid #cbd8ee; border-radius: 24px;
+  padding: 18px; margin-block: 0 16px; box-shadow: var(--sombra-suave);
+}
+.compositor-cabecalho { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+#tela-painel .compositor-cabecalho h3 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.035em; }
+.compositor-icone { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; background: var(--realce); color: var(--primario); border-radius: 11px; }
+.compositor-icone svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.compositor-etiqueta { margin-left: auto; color: var(--suave); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
+#f-missao { gap: 10px; }
+#f-missao > label { font-weight: 500; font-size: 13px; }
+#f-missao textarea {
+  background: var(--fundo); border: 1px solid var(--borda); border-radius: 16px;
+  min-height: 100px; padding: 12px; line-height: 1.45; resize: vertical; font-size: 16px;
+}
+.limite-missao { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; }
+.limite-missao label { color: var(--texto); }
+.limite-missao select { flex: 0 1 145px; appearance: auto; max-width: 145px; min-height: 48px; font-weight: 600; border: 1px solid var(--borda); border-radius: 12px; padding-inline: 12px; background: var(--painel); }
+.opcoes-missao { border-top: 1px solid var(--linha); }
+.opcoes-missao summary { padding-block: 8px; font-size: 14px; min-height: 48px; }
+#resumo-opcoes { font-size: 12px; }
+#f-missao .botao.principal {
+  border-radius: 15px; min-height: 52px; display: flex; justify-content: space-between;
+  font-weight: 650; letter-spacing: -.01em; box-shadow: 0 5px 14px #294edb28;
+}
+.enviar-seta { display: grid; place-items: center; width: 30px; height: 30px; background: #ffffff20; border-radius: 10px; line-height: 1; }
+
+/* Cartões de decisão e demais seções têm hierarquia secundária. */
+#tela-painel > section[aria-labelledby="t-pedidos"] { background: var(--painel); border-color: #dce4ef; }
+#tela-painel > section[aria-labelledby="t-pedidos"] .cartao { background: var(--fundo); border: 1px solid #d1dbea; padding: 15px; }
+#tela-painel > section[aria-labelledby="t-pedidos"] .cartao.sensivel { border-left: 4px solid var(--perigo); }
+#tela-painel > section[aria-labelledby="t-pedidos"] .cartao-titulo { font-size: 16px; }
+#tela-painel > section[aria-labelledby="t-pedidos"] .detalhes { font-size: 14px; }
+#tela-painel > section[aria-labelledby="t-pedidos"] .meta { font-size: 14px; }
+#tela-painel .cartao .botao { border-radius: 12px; }
+.menu-vidro { border: 1px solid #dce4ef; border-radius: 24px; box-shadow: 0 18px 60px #14265b24; }
+.menu-links a.atual { border-color: transparent; background: var(--realce); }
+#tela-painel.obedient-view-home .obedient-home { border: 0; border-radius: 28px; box-shadow: var(--sombra-suave); background: linear-gradient(155deg, #ffffff, var(--realce)); }
+#tela-entrada { border: 0; padding: 38px 26px; border-radius: 28px; box-shadow: var(--sombra-suave); }
+#tela-entrada::before { width: 84px; height: 84px; padding: 15px; border-radius: 24px; background-color: var(--realce); background-size: 68%; margin-bottom: 22px; }
+#tela-entrada .convite { border-color: transparent; background: var(--fundo); border-radius: 16px; }
+#tela-entrada > #b-entrar { border-radius: 15px; box-shadow: 0 5px 14px #294edb28; }
+@media (max-width: 799px) {
+  .mc-topo { margin-block: 6px 8px; }
+  .mc-saudacao { padding: 17px 16px; border-radius: 20px; }
+  .mc-pergunta { font-size: clamp(25px, 6.7vw, 29px); margin: 4px 0 7px; max-width: 18ch; }
+  .mc-orbita { width: 145px; right: -28px; bottom: -35px; }
+  .obedient-quick { margin-bottom: 10px; }
+  #tela-painel.obedient-view-dashboard > .compositor { padding: 15px; }
+  #parada:not(.ativa) .botao.parar { font-size: 11.5px; padding-inline: 10px; }
+  #parada:not(.ativa) .ajuda { flex-basis: 96px; font-size: 10.8px; }
+  #f-missao textarea { min-height: 82px; }
+  .compositor-cabecalho { margin-bottom: 9px; }
+  #f-missao { gap: 8px; }
+}
+@media (min-width: 800px) and (max-width: 999px) {
+  #tela-painel.obedient-view-dashboard > .mc-topo { grid-row: 1; }
+  #tela-painel.obedient-view-dashboard > .obedient-quick { grid-row: 2; }
+  #tela-painel.obedient-view-dashboard > .mc-saudacao { grid-row: 3; margin: 0; }
+  #tela-painel.obedient-view-dashboard > #parada { grid-row: 4; margin: 0; }
+}
+@media (min-width: 1000px) {
+  #tela-painel.obedient-view-dashboard:not([hidden]) {
+    grid-template-columns: minmax(154px, .43fr) minmax(0,1.28fr) minmax(0,1fr);
+    column-gap: 22px; row-gap: 14px; align-items: start;
+  }
+  #tela-painel.obedient-view-dashboard > .mc-topo {
+    grid-column: 1/-1; grid-row: 1; margin: 0 0 4px; display: flex; gap: 10px;
+    min-height: 58px; border-bottom: 1px solid var(--linha); padding-bottom: 6px;
+  }
+  .mc-topo .mc-marca { justify-self: start; margin-right: auto; }
+  .mc-topo .mc-marca::after { font-size: 14px; }
+  #tela-painel.obedient-view-dashboard > .obedient-quick {
+    grid-column: 1; grid-row: 2 / span 4; position: sticky; top: 16px;
+    display: flex; flex-direction: column; padding: 10px; gap: 3px; margin: 0;
+    border-radius: 19px; box-shadow: var(--sombra-suave); background: var(--painel);
+  }
+  .workspace-rotulo { display: block; color: var(--suave); text-transform: uppercase; font-size: 10px; font-weight: 700; letter-spacing: .13em; margin: 10px 10px 8px; }
+  .obedient-quick a, .obedient-quick a:first-child, .obedient-quick .workspace-extra {
+    display: flex; flex-direction: row; justify-content: flex-start; padding: 10px 12px;
+    gap: 10px; font-size: 13px; min-height: 48px; text-align: left;
+  }
+  #tela-painel.obedient-view-dashboard > .mc-saudacao {
+    grid-column: 2/-1; grid-row: 2; margin: 0; min-height: 146px; padding: 24px 30px;
+  }
+  .mc-pergunta { max-width: none; font-size: clamp(30px, 3.5vw, 43px); }
+  .mc-orbita { right: 32px; bottom: -84px; width: 280px; }
+  #tela-painel.obedient-view-dashboard > #parada { grid-column: 2/-1; grid-row: 3; margin: 0; }
+  #tela-painel.obedient-view-dashboard > .compositor {
+    grid-column: 2; grid-row: 4; margin: 0; padding: 20px;
+  }
+  #tela-painel.obedient-view-dashboard > section[aria-labelledby="t-pedidos"] {
+    grid-column: 3; grid-row: 4; margin: 0; padding: 20px;
+  }
+  #tela-painel.obedient-view-dashboard > section:not(.compositor):not([aria-labelledby="t-pedidos"]), #tela-painel.obedient-view-dashboard > .rodape { grid-column: 2/-1; }
+  #f-missao textarea { min-height: 125px; }
+}

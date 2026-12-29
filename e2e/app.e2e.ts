@@ -119,6 +119,10 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     for (const width of [320, 390, 768, 1280]) {
       await p.setViewportSize({ width, height: 844 });
       assert.equal(await p.getByLabel("Gastar no máximo").isVisible(), true);
+      assert.equal(await p.locator(".obedient-quick a[href='#m-objetivo']").getAttribute("aria-current"), "location");
+      assert.equal(await p.locator(".compositor-cabecalho").isVisible(), true);
+      const nav = p.getByRole("navigation", { name: "Ações rápidas" });
+      assert.equal(await nav.getByRole("link", { name: "Sistemas", exact: true }).isVisible(), width >= 1000);
       assert.equal(await p.getByRole("button", { name: "Parar o agente agora" }).isVisible(), true);
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
       assert.deepEqual(await axe(p), [], `axe a ${width}px`);

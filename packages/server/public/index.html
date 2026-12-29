@@ -106,23 +106,29 @@
           <a class="mc-marca" href="#inicio-obedient" aria-label="Voltar ao início"><img src="/simbolo-liquid.svg" alt="" /></a>
           <a class="mc-icone mc-sino" href="#t-pedidos" aria-label="Esperando você"><svg aria-hidden="true"><use href="#i-pedidos" /></svg><span class="ponto-pedidos" hidden></span></a>
         </header>
-        <div class="mc-saudacao">
-          <p id="saudacao" class="mc-ola">Olá</p>
-          <p class="mc-pergunta">O que vamos resolver hoje?</p>
-          <p class="mc-contexto">Delegue e acompanhe o resultado. Você mantém o controle.</p>
-        </div>
-
         <nav class="obedient-quick" aria-label="Ações rápidas">
+          <p class="workspace-rotulo" aria-hidden="true">Seu espaço</p>
           <a href="#m-objetivo"><svg aria-hidden="true"><use href="#i-executar" /></svg>Executar</a>
           <a href="#t-missoes"><svg aria-hidden="true"><use href="#i-missoes" /></svg>Missões</a>
           <a href="#t-atividade"><svg aria-hidden="true"><use href="#i-atividade" /></svg>Atividade</a>
           <a href="#t-pedidos"><svg aria-hidden="true"><use href="#i-agentes" /></svg>Decisões</a>
+          <a class="workspace-extra" href="#t-conexoes"><svg aria-hidden="true"><use href="#i-sistemas" /></svg>Sistemas</a>
+          <a class="workspace-extra" href="#t-autorizacoes"><svg aria-hidden="true"><use href="#i-agentes" /></svg>Permissões</a>
+          <a class="workspace-extra" href="#t-aprendizado"><svg aria-hidden="true"><use href="#i-memoria" /></svg>Memória</a>
+          <a class="workspace-extra" href="#t-dados"><svg aria-hidden="true"><use href="#i-dados" /></svg>Seus dados</a>
         </nav>
+
+        <div class="mc-saudacao">
+          <p id="saudacao" class="mc-ola">Olá</p>
+          <p class="mc-pergunta">O que vamos resolver hoje?</p>
+          <p class="mc-contexto">Você decide. O OBEDIENT executa.</p>
+          <div class="mc-orbita" aria-hidden="true"><img src="/simbolo-liquid.svg" alt="" /></div>
+        </div>
 
         <div id="parada" class="parada" aria-live="assertive"></div>
 
         <section class="compositor" aria-labelledby="t-nova-missao">
-          <h3 id="t-nova-missao">Nova missão</h3>
+          <div class="compositor-cabecalho"><span class="compositor-icone" aria-hidden="true"><svg><use href="#i-fale" /></svg></span><h3 id="t-nova-missao">Nova missão</h3><span class="compositor-etiqueta">Delegar</span></div>
           <form id="f-missao" class="formulario">
             <label for="m-objetivo">O que você quer que o agente faça?</label>
             <textarea id="m-objetivo" rows="3" maxlength="2000" required placeholder="Ex.: organizar os insumos da próxima aula"></textarea>
@@ -153,7 +159,7 @@
                 </select>
               </div>
             </details>
-            <button class="botao principal" type="submit">Pedir ao agente <span aria-hidden="true">↗</span></button>
+            <button class="botao principal" type="submit">Pedir ao agente <span class="enviar-seta" aria-hidden="true">↗</span></button>
           </form>
         </section>
 

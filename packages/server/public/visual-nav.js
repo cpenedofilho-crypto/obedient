@@ -19,8 +19,8 @@ function sincronizarVista() {
   const ehInicio = id === "inicio-obedient";
   painel.classList.toggle("obedient-view-home", ehInicio);
   painel.classList.toggle("obedient-view-dashboard", !ehInicio);
-  for (const a of document.querySelectorAll(".trilho-item[href], .menu-links a")) {
-    const atual = a.getAttribute("href") === `#${id}` || (!id && a.getAttribute("href") === "#t-pedidos");
+  for (const a of document.querySelectorAll(".trilho-item[href], .menu-links a, .obedient-quick a")) {
+    const atual = a.getAttribute("href") === `#${id}` || (!id && a.getAttribute("href") === (a.closest(".obedient-quick") ? "#m-objetivo" : "#t-pedidos"));
     a.classList.toggle("atual", atual);
     if (atual) a.setAttribute("aria-current", "location");
     else a.removeAttribute("aria-current");
