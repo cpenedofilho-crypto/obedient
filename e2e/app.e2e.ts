@@ -76,6 +76,17 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     await p.goto(dev.url);
     await p.getByRole("button", { name: "Entrar com passkey" }).waitFor();
     assert.deepEqual(await axe(p), []);
+    // A direção off-white escolhida é explícita, inclusive em aparelhos no modo escuro.
+    await p.emulateMedia({ colorScheme: "dark" });
+    assert.equal(await p.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(247, 243, 235)");
+    assert.equal(await p.getByRole("button", { name: "Entrar com passkey" }).evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(164, 66, 36)");
+    assert.deepEqual(await axe(p), []);
+    await p.emulateMedia({ colorScheme: "light" });
+    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
+    if (screenshots) {
+      mkdirSync(screenshots, { recursive: true });
+      await p.screenshot({ path: `${screenshots}/entrada-390.png` });
+    }
   });
 
   it("convite: o código cadastra a passkey do aparelho e abre o painel", async () => {
@@ -150,6 +161,8 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
     assert.equal(await abrir.getAttribute("aria-expanded"), "true");
     assert.deepEqual(await axe(p), []);
     assert.deepEqual(await pequenosVisiveis(), []);
+    const screenshots = process.env.OBEDIENT_SCREENSHOTS_DIR;
+    if (screenshots) await p.screenshot({ path: `${screenshots}/menu-390.png` });
     await p.keyboard.press("Escape");
     assert.equal(await p.locator("#menu-obedient").isHidden(), true);
     assert.equal(await abrir.evaluate((b) => b === document.activeElement), true);

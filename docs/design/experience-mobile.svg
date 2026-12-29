@@ -1,38 +1,38 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844" role="img" aria-labelledby="title desc">
 <title id="title">OBEDIENT — referência visual de organização da primeira missão</title>
 <desc id="desc">Esboço original mobile, sem dados reais. A segurança continua perto do topo; a missão e o botão de enviar cabem na primeira tela.</desc>
-<rect width="390" height="844" rx="20" fill="#101019"/>
-<g font-family="system-ui,sans-serif" fill="#f6f4fb">
-<rect x="16" y="12" width="48" height="48" rx="12" fill="#21212d" stroke="#686378"/>
-<path d="M29 28h22m-22 8h22m-22 8h22" stroke="#f6f4fb" stroke-width="2"/>
+<rect width="390" height="844" rx="20" fill="#f7f3eb"/>
+<g font-family="system-ui,sans-serif" fill="#28241f">
+<rect x="16" y="12" width="48" height="48" rx="12" fill="#f0e8dc" stroke="#817267"/>
+<path d="M29 28h22m-22 8h22m-22 8h22" stroke="#28241f" stroke-width="2"/>
 <text x="195" y="41" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="2">OBEDIENT</text>
-<rect x="326" y="12" width="48" height="48" rx="12" fill="#21212d" stroke="#686378"/>
-<path d="M340 43h20l-3-4v-9a7 7 0 0 0-14 0v9z" fill="none" stroke="#f6f4fb" stroke-width="2"/>
-<text x="16" y="86" font-size="14" fill="#c9b5ff">Boa noite</text>
+<rect x="326" y="12" width="48" height="48" rx="12" fill="#f0e8dc" stroke="#817267"/>
+<path d="M340 43h20l-3-4v-9a7 7 0 0 0-14 0v9z" fill="none" stroke="#28241f" stroke-width="2"/>
+<text x="16" y="86" font-size="14" fill="#a44224">Boa noite</text>
 <text x="16" y="117" font-size="26" font-weight="650">O que vamos resolver</text><text x="16" y="146" font-size="26" font-weight="650">hoje?</text>
-<text x="16" y="170" font-size="14" fill="#c3bfd2">Delegue e acompanhe o resultado.</text>
-<g fill="#181823" stroke="#444151">
+<text x="16" y="170" font-size="14" fill="#65594f">Delegue e acompanhe o resultado.</text>
+<g fill="#fffdf8" stroke="#d9ccbe">
 <rect x="16" y="186" width="84" height="48" rx="10"/><rect x="107" y="186" width="84" height="48" rx="10"/><rect x="198" y="186" width="84" height="48" rx="10"/><rect x="289" y="186" width="85" height="48" rx="10"/>
 </g>
-<g font-size="12" fill="#c9b5ff" text-anchor="middle"><text x="58" y="215">Executar</text><text x="149" y="215">Missões</text><text x="240" y="215">Atividade</text><text x="331" y="215">Decisões</text></g>
-<rect x="16" y="246" width="358" height="90" rx="14" fill="#181823" stroke="#444151"/>
-<rect x="28" y="256" width="184" height="48" rx="10" fill="none" stroke="#ff9fa8" stroke-width="2"/>
-<text x="120" y="285" text-anchor="middle" font-size="13" fill="#ff9fa8" font-weight="650">Parar o agente agora</text>
-<text x="28" y="322" font-size="12" fill="#c3bfd2">Pedidos esperando são cancelados.</text>
-<rect x="16" y="348" width="358" height="326" rx="16" fill="#1c1b2a" stroke="#8c78b4"/>
+<g font-size="12" fill="#a44224" text-anchor="middle"><text x="58" y="215">Executar</text><text x="149" y="215">Missões</text><text x="240" y="215">Atividade</text><text x="331" y="215">Decisões</text></g>
+<rect x="16" y="246" width="358" height="90" rx="14" fill="#fffdf8" stroke="#d9ccbe"/>
+<rect x="28" y="256" width="184" height="48" rx="10" fill="none" stroke="#a51d2d" stroke-width="2"/>
+<text x="120" y="285" text-anchor="middle" font-size="13" fill="#a51d2d" font-weight="650">Parar o agente agora</text>
+<text x="28" y="322" font-size="12" fill="#65594f">Pedidos esperando são cancelados.</text>
+<rect x="16" y="348" width="358" height="326" rx="16" fill="#fffdf8" stroke="#817267"/>
 <text x="30" y="377" font-size="20" font-weight="650">Nova missão</text>
-<text x="30" y="401" font-size="13" fill="#c3bfd2">O que você quer que o agente faça?</text>
-<rect x="30" y="412" width="330" height="85" rx="12" fill="#101019" stroke="#8c78b4"/>
-<text x="42" y="440" font-size="15" fill="#c3bfd2">Ex.: organizar os insumos</text><text x="42" y="461" font-size="15" fill="#c3bfd2">da próxima aula</text>
-<text x="30" y="526" font-size="13" fill="#c3bfd2">Gastar no máximo</text>
-<rect x="244" y="508" width="116" height="48" rx="10" fill="#21212d" stroke="#686378"/>
+<text x="30" y="401" font-size="13" fill="#65594f">O que você quer que o agente faça?</text>
+<rect x="30" y="412" width="330" height="85" rx="12" fill="#f7f3eb" stroke="#817267"/>
+<text x="42" y="440" font-size="15" fill="#65594f">Ex.: organizar os insumos</text><text x="42" y="461" font-size="15" fill="#65594f">da próxima aula</text>
+<text x="30" y="526" font-size="13" fill="#65594f">Gastar no máximo</text>
+<rect x="244" y="508" width="116" height="48" rx="10" fill="#f0e8dc" stroke="#817267"/>
 <text x="302" y="537" text-anchor="middle" font-size="14">R$ 15,00</text>
-<text x="30" y="579" font-size="14" fill="#c9b5ff" font-weight="650">Opções da missão ›</text>
-<text x="30" y="597" font-size="12" fill="#c3bfd2">Sistemas permitidos · Sem prazo</text>
-<rect x="30" y="612" width="330" height="50" rx="12" fill="#c9b5ff"/>
-<text x="195" y="642" font-size="15" font-weight="700" fill="#171122" text-anchor="middle">Pedir ao agente ↗</text>
-<rect x="16" y="686" width="358" height="142" rx="16" fill="#181823" stroke="#444151"/>
+<text x="30" y="579" font-size="14" fill="#a44224" font-weight="650">Opções da missão ›</text>
+<text x="30" y="597" font-size="12" fill="#65594f">Sistemas permitidos · Sem prazo</text>
+<rect x="30" y="612" width="330" height="50" rx="12" fill="#a44224"/>
+<text x="195" y="642" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">Pedir ao agente ↗</text>
+<rect x="16" y="686" width="358" height="142" rx="16" fill="#fffdf8" stroke="#d9ccbe"/>
 <text x="30" y="716" font-size="20" font-weight="650">Esperando você</text>
-<text x="30" y="743" font-size="13" fill="#c3bfd2">Pedidos reais aparecem aqui.</text>
-<text x="30" y="804" font-size="11" fill="#c3bfd2">Referência de layout · não é tela em produção</text>
+<text x="30" y="743" font-size="13" fill="#65594f">Pedidos reais aparecem aqui.</text>
+<text x="30" y="804" font-size="11" fill="#65594f">Referência de layout · não é tela em produção</text>
 </g></svg>

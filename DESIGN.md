@@ -3,7 +3,7 @@
 A interface é um ponto de delegação de missões, não um catálogo de aplicativos. O produto conserva a identidade OBEDIENT, o símbolo próprio, a autoridade da pessoa e o motor existente. Mobile-first (320–430 px), tablet e desktop. Não inventar a disponibilidade de voz, vídeo, integrações, resultados ou estados.
 
 ## Direção visual
-- Fundo #101019, superfícies #181823 / #21212d; texto #f6f4fb, secundário #c3bfd2, ação #c9b5ff; sem copiar identidade de marca externa.
+- Paleta escolhida pelo fundador em 29/12/2026: fundo off-white #f7f3eb, painel #fffdf8, superfície areia #f0e8dc, texto grafite #28241f, secundário #65594f, laranja queimado #a44224 com texto branco #ffffff, realce #f5e1d5, borda de controle #817267, separador #d9ccbe. Segurança: vermelho #a51d2d, sucesso #236841, atenção #78520e. Foco laranja queimado. Aparência clara explícita (inclusive controles nativos, PWA e ícone), sem copiar identidade de marca externa.
 - Tipografia do sistema, peso 650, hierarquia concentrada na pergunta e na ação. Espaço 16–26 px, alinhamento consistente, cantos 10–16 px. Uma ação primária por momento.
 - Tela inicial de trabalho: saudação, atalhos, parada, compositor de missão com teto sempre visível e opções avançadas explícitas; decisões aguardando o usuário, missões e sistemas reais. Desktop acomoda composição e decisões lado a lado.
 - Menu expõe as áreas reais. Aprovações, recusas, saída, revogação, memória e exportação continuam disponíveis. Parada não depende do menu e nunca é escondida por modal de confirmação.
