@@ -20,3 +20,23 @@ Escopo inventado, identidade de outro usuário, revisão móvel, campos adiciona
 - Próxima fase: coletores **somente leitura** explicitamente autorizados de metadados existentes (CI/dependências, logs minimizados, mudanças de permissões), prova de origem independente de modelo, persistência e deduplicação entre execuções. Não conectar coleta real até revisar escopo, tokens mínimos, privacidade/RLS, limites e testes.
 - Integrar alertas ao Vigia e ao painel existente somente após validação. Achados ainda são candidatos a revisão humana, não incidentes comprovados.
 - Corrigir código por branch isolada e revisar o diff. Remediação de produção exige aprovação vinculada ao payload/commit, plano de rollback e testes de autorização. A política de divulgação segue SECURITY.md.
+
+## Defesa de identidade e sessão (candidata de homologação)
+
+O endereço IP não é identidade. O servidor não usa cabeçalhos de encaminhamento ou
+fingerprinting para autorizar ou limitar ações. Conta resolvida no banco e hash da sessão
+são os baldes de limite para mutações autenticadas, incluindo triagem, WhatsApp e início
+de conexão; a cota de missões permanece adicional. Reautenticação tem cotas específicas
+e o desafio WebAuthn é vinculável apenas à sessão que o iniciou. Parar, revogar,
+recusar, desconectar e sair continuam sem limite. Não há bloqueio por troca de IP.
+
+Os limites atuais são locais ao processo e reiniciam com ele: não substituem um WAF,
+limite durável distribuído nem monitoramento de incidentes. Cada balde conserva a
+própria expiração e novas chaves aguardam vaga quando a capacidade estiver cheia.
+Não são gravados IP, impressão digital ou token bruto no limitador.
+
+Para homologação, provar duas sessões da mesma conta e uma conta independente,
+trocas de cabeçalho de IP, limite compartilhado entre rotas, replay de desafio
+em sessão incorreta e não impedimento das ações de proteção. A futura pesquisa
+privada deve ficar em ambiente separado, sem credenciais de IGA, Recupera ou
+produção; não instalar AutoTor. Não existe coletor de rede neste incremento.

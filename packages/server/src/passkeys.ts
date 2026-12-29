@@ -15,7 +15,7 @@
 
 import { randomBytes } from "node:crypto";
 import { type Clock, ObedientError, sha256Hex, systemClock } from "@obedient/core";
-import { type Database, type Executor, Sessoes, comoAutenticacao } from "@obedient/store-postgres";
+import { type Database, type Executor, Sessoes, comoAutenticacao, hashDoToken } from "@obedient/store-postgres";
 import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
@@ -154,7 +154,12 @@ export class Passkeys {
 
   // -------------------------------------------------------------------------------- reautenticar
 
-  async opcoesDeReautenticacao(userId: string) {
+  // Chave de busca vinculada à sessão; o desafio WebAuthn original continua sendo o assinado.
+  private desafioDeSessao(token: string, desafio: string): string {
+    return sha256Hex(JSON.stringify(["obedient.reauth.v1", hashDoToken(token), desafio]));
+  }
+
+  async opcoesDeReautenticacao(userId: string, token: string) {
     return comoAutenticacao(this.db, async (tx) => {
       const { rows } = await tx.query<{ id: string; transports: string[] }>("select id, transports from obedient.credentials where user_id = $1", [userId]);
       if (!rows.length) recusa("nenhuma passkey cadastrada");
@@ -164,7 +169,7 @@ export class Passkeys {
         timeout: CHALLENGE_TTL_MS,
         allowCredentials: rows.map((r) => ({ id: r.id, transports: r.transports })),
       });
-      await this.guardarDesafio(tx, opcoes.challenge, "reauth", userId);
+      await this.guardarDesafio(tx, this.desafioDeSessao(token, opcoes.challenge), "reauth", userId);
       return opcoes;
     });
   }
@@ -172,7 +177,9 @@ export class Passkeys {
   /** Reautenticação da sessão `token`, que precisa ser do mesmo usuário da passkey. */
   async reautenticar(token: string, userId: string, resposta: AuthenticationResponseJSON): Promise<void> {
     await comoAutenticacao(this.db, async (tx) => {
-      const desafio = await this.usarDesafio(tx, desafioDaResposta(resposta), "reauth", userId);
+      const desafio = desafioDaResposta(resposta);
+      if (desafio === null) return recusa("resposta sem desafio");
+      await this.usarDesafio(tx, this.desafioDeSessao(token, desafio), "reauth", userId);
       await this.conferirAssinatura(tx, resposta, desafio, userId);
     });
     if (!(await this.sessoes.elevar(token))) recusa("sessão encerrada");
