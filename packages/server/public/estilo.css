@@ -1022,3 +1022,35 @@ main { padding-bottom: max(48px, env(safe-area-inset-bottom)); }
 #tela-painel > section[aria-labelledby="t-missoes"] { background: var(--painel); border-color: var(--linha); }
 #tela-painel .opcoes-missao summary:focus-visible { outline-offset: 2px; }
 .obedient-voice-link { justify-content: center; gap: 8px; }
+
+/* Image-to-code: referência mobile original em docs/design/experience-mobile.svg. */
+.mc-marca { text-decoration: none; }
+#parada:not(.ativa) .botao.parar {
+  background: transparent; border: 2px solid var(--perigo); color: var(--perigo); box-shadow: none;
+}
+#parada:not(.ativa) .botao.parar:hover { background: #ff9fa815; }
+@media (max-width: 799px) {
+  .mc-topo { margin: 8px 0 14px; }
+  .mc-ola { font-size: 13px; }
+  .mc-pergunta { font-size: clamp(25px, 6.8vw, 29px); margin: 3px 0 5px; }
+  .mc-contexto { font-size: 14px; line-height: 1.4; }
+  .mc-saudacao { margin-bottom: 10px; }
+  .obedient-quick { gap: 6px; margin: 12px 0 10px; }
+  .obedient-quick a, .obedient-quick a:first-child { min-height: 52px; padding: 4px 2px; gap: 3px; }
+  .obedient-quick a svg { width: 18px; height: 18px; }
+  #parada { margin: 10px 0 12px; padding: 10px 12px; }
+  #parada .ajuda { font-size: 12px; line-height: 1.35; margin-bottom: 0; }
+  #tela-painel.obedient-view-dashboard > .compositor { padding: 14px; margin-block: 12px; }
+  #tela-painel > .compositor > h3 { margin-bottom: 8px; }
+  #f-missao { gap: 8px; }
+  #f-missao textarea { min-height: 82px; padding: 10px 12px; font-size: 16px; }
+  .limite-missao { display: grid; grid-template-columns: minmax(0,1fr) minmax(115px,auto); gap: 8px; }
+  .limite-missao select { width: 100%; min-width: 0; font-size: 15px; }
+  .opcoes-missao summary { padding: 8px 0; font-size: 15px; }
+  #resumo-opcoes { font-size: 12px; margin-top: 0; }
+  #f-missao .botao.principal { min-height: 50px; }
+}
+@media (min-width: 800px) {
+  #parada:not(.ativa) { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+  #parada:not(.ativa) .ajuda { flex: 1; margin: 0; }
+}

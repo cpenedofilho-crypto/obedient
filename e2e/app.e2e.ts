@@ -111,6 +111,11 @@ describe("app de ponta a ponta", { concurrency: false }, () => {
       assert.equal(await p.getByRole("button", { name: "Parar o agente agora" }).isVisible(), true);
       assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `overflow a ${width}px`);
       assert.deepEqual(await axe(p), [], `axe a ${width}px`);
+      await p.evaluate(() => window.scrollTo(0, 0));
+      if (width <= 390) {
+        const rect = await p.getByRole("button", { name: "Pedir ao agente" }).boundingBox();
+        assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= 844, `Enviar missão cabe na primeira tela a ${width}px`);
+      }
       if (screenshots) await p.screenshot({ path: `${screenshots}/painel-${width}.png`, fullPage: false });
     }
     await p.setViewportSize({ width: 390, height: 844 });
