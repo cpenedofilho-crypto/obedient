@@ -297,9 +297,24 @@ describe("executor das missões", () => {
     const r = roteiro(0.1, usar("t1", "google_agenda__listar_eventos", { de: "2026-11-04T00:00:00Z", ate: "2026-11-05T00:00:00Z" }), concluir("feito", "x"));
     const [fim] = await c.processar(u, r);
     assert.equal(r.chamadas(), 1, "não chama o modelo de novo depois do teto");
+    assert.equal(c.google.api.length, 0, "nenhuma ferramenta sai depois que a resposta do modelo consumiu o teto");
     assert.deepEqual([fim!.estado, fim!.custoCentavos, fim!.rodada], ["blocked", 60, null]);
     assert.match(fim!.impedimento!, /teto de custo/);
     assert.equal(m.id, fim!.id);
+  });
+
+  it("prazo final atingido enquanto o modelo pensa: nenhuma chamada sai", async () => {
+    const c = montar();
+    const u = usuario();
+    await c.conectar(u, "google_agenda");
+    c.google.responderApi = () => ({ json: { items: [] } });
+    await c.missoes(u, (ms) => ms.criar(u, "obedient", "Ver a agenda", { mandato: { prazoFinalEm: new Date(T0.getTime() + 60_000) } }));
+    const r = roteiro(0, () => {
+      c.clock.advance(60_000);
+      return usar("t1", "google_agenda__listar_eventos", { de: "2026-11-04T00:00:00Z", ate: "2026-11-05T00:00:00Z" })();
+    });
+    await c.processar(u, r);
+    assert.equal(c.google.api.length, 0);
   });
 
   it("parar no meio da tentativa: nada mais é chamado e o resultado é descartado", async () => {
@@ -817,6 +832,32 @@ describe("executor das missões: mandato, prazo, teto do mês e tempo por chamad
     assert.equal(fim!.estado, "blocked");
     assert.match(fim!.impedimento!, /apagar_evento/);
     assert.equal(deletes, 1, "uma chamada só");
+  });
+
+  it("resultado incerto na primeira escrita aprovada bloqueia a segunda da mesma rodada", async () => {
+    const c = montar();
+    const u = usuario();
+    await c.conectar(u, "google_agenda");
+    await c.missoes(u, (ms) => ms.criar(u, "obedient", "Apague ev1 e ev2"));
+    const [esperando] = await c.processar(u, roteiro(0, () => resposta([
+      { type: "tool_use", id: "a", name: "google_agenda__apagar_evento", input: { id: "ev1" } },
+      { type: "tool_use", id: "b", name: "google_agenda__apagar_evento", input: { id: "ev2" } },
+    ], "tool_use")));
+    assert.equal(esperando!.estado, "waiting_approval");
+    const pedidos = await c.motor(u, (mt) => mt.approvals.pending(u));
+    assert.equal(pedidos.length, 2);
+    for (const p of pedidos) await c.motor(u, (mt) => mt.approve(p.id, { id: u, kind: "user", strongAuth: true }, p.payloadHash));
+    let deletes = 0;
+    const travado = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "DELETE") { deletes++; return new Promise<Response>(() => {}); }
+      return c.google.fetch(url, init);
+    }) as typeof fetch;
+    const r = roteiro(0, concluir("nao_sei", "Não sei se apagou."), encerrar);
+    const ex = executorDeMissoes({ db: banco.db, conexoes: c.conexoes, novoModelo: r.novo, centavosPorDolar: 600, clock: c.clock, http: travado, timeoutFerramentaMs: 30 });
+    const [fim] = await processarMissoes(banco.db, u, ex, {}, c.clock);
+    assert.equal(fim!.estado, "blocked");
+    assert.equal(deletes, 1, "a segunda escrita não sai mesmo aprovada");
+    assert.equal(r.chamadas(), 0, "não há nova chamada ao modelo depois da escrita incerta");
   });
 
   it("tempo por chamada: leitura que passa do tempo volta ao agente como erro, e a missão segue", async () => {

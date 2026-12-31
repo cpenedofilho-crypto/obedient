@@ -63,8 +63,8 @@ tamanho no banco. Some quando a missão termina, é cancelada, fica impedida ou 
 | Parou num pedido de aprovação | Espera a pessoa, com a conversa guardada |
 | Erro passageiro do modelo (rede, 408, 409, 429, 5xx, 529), prazo de 10 min | Falha passageira; a próxima continua a conversa |
 | Chave recusada, sem crédito, pedido inválido | Falha passageira; depois do teto de tentativas, impedimento com o erro |
-| Teto de custo | Para antes da próxima chamada ao modelo; a missão fica impedida explicando |
-| A pessoa parou ou cancelou | Para antes da próxima chamada; o resultado é descartado |
+| Teto de custo | Impede novas ferramentas e chamadas ao modelo; a missão fica impedida explicando |
+| A pessoa parou ou cancelou | Revalida antes de cada ferramenta e da próxima chamada ao modelo; o resultado é descartado |
 | Recusa do modelo, resposta cortada, passos demais, laço, ferramenta inexistente | "Não consegui", com o motivo |
 
 **A ferramenta que já rodou não roda de novo** quando a tentativa seguinte continua a conversa.
@@ -75,7 +75,7 @@ tamanho no banco. Some quando a missão termina, é cancelada, fica impedida ou 
   fallback, cada tentativa conta pelo preço do modelo dela.
 - **Conversão para o teto da missão:** `OBEDIENT_CENTAVOS_POR_DOLAR`, padrão 600 (R$ 6,00). O padrão
   fica de propósito acima do câmbio: o teto erra para o lado de parar antes.
-- **Conferência:** o gasto é conferido antes de cada chamada ao modelo. **A tentativa pode passar
+- **Conferência:** o gasto é conferido antes de cada chamada ao modelo e de cada ferramenta do executor, inclusive retomada de aprovação. **A tentativa pode passar
   do teto por no máximo uma resposta.**
 - **Modelo fora da tabela de preços:** o servidor não sobe. Sem preço, o teto não vale.
 - **Fallback que responde com um modelo novo** (fora da tabela): é cobrado pelo preço do modelo
