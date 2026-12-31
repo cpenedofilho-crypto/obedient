@@ -690,12 +690,28 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       }
       return res;
     };
+    // Revalidar a fronteira de execução, inclusive na retomada de aprovação e entre ferramentas
+    // de uma mesma resposta. O modelo pode gastar o teto ou a pessoa cancelar enquanto ele pensa.
+    const limiteFerramentasEm = Math.min(d.clock.now().getTime() + limitesDaTentativa.prazoMs, missao.mandato.prazoFinalEm?.getTime() ?? Infinity);
+    const motivoBloqueio = async (): Promise<string | null> => {
+      if (incertas.length) return "resultado_incerto: conferência humana necessária";
+      if (gastoCentavos() >= resta) { parouPor = "teto"; return "teto_de_custo"; }
+      if (d.clock.now().getTime() >= limiteFerramentasEm) return "prazo_esgotado";
+      if (!(await aindaMinha())) { parouPor = "missao"; return "missao_parada_ou_reserva_perdida"; }
+      return null;
+    };
+    const negada = (motivo: string): ResultadoChamada => ({ status: "denied", motivo, approvalId: null, resultado: null });
     // Ferramenta governada: o INÍCIO é gravado antes da chamada; sem ele gravado, a chamada não sai.
     const chamar = async (item: ItemCatalogo, args: Record<string, unknown>, approvalId?: string): Promise<ResultadoChamada> => {
+      const bloqueio = await motivoBloqueio();
+      if (bloqueio) return negada(bloqueio);
       const categoria = categoriaDe(item);
       if (!categoria) return chamarGovernada(item, args, approvalId);
       const { seq } = await gravar({ tipo: "inicio", status: "chamando", ferramenta: item.chave, categoria, hashArgumentos: hashDoPasso(item.chave, args), aprovacaoId: approvalId ?? null });
       inicioAberto = { tentativa: missao.tentativas, seq };
+      // A gravação aguarda o banco: revalidar antes de emitir o efeito. O fim fecha o início como negado.
+      const bloqueioAposRegistro = await motivoBloqueio();
+      if (bloqueioAposRegistro) return negada(bloqueioAposRegistro);
       // Tempo máximo por chamada (M4). A chamada que passou do tempo segue sozinha (não há como
       // cancelar no destino): o resultado é incerto, e escrita incerta para a missão no fim.
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -738,6 +754,7 @@ export function executorDeMissoes(d: DepsExecutor): ExecutorDeMissao {
       limites: limitesDaTentativa,
       aoPasso,
       cancelado: async () => {
+        if (incertas.length) return true;
         if (gastoCentavos() >= resta) return Boolean((parouPor = "teto"));
         if (!(await aindaMinha())) return Boolean((parouPor = "missao"));
         return false;
